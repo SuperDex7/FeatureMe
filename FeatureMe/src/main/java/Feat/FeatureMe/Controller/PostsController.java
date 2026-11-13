@@ -39,6 +39,7 @@ import Feat.FeatureMe.Service.PostLikeService;
 import Feat.FeatureMe.Service.S3Service;
 import Feat.FeatureMe.Service.UserService;
 import Feat.FeatureMe.Service.FileUploadService;
+import Feat.FeatureMe.Service.SellingService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 
@@ -53,8 +54,10 @@ public class PostsController {
     private final UserService userService;
     private final PostDownloadService postDownloadService;
     private final FileUploadService fileUploadService;
+    private final SellingService sellingService;
     
-    public PostsController(PostsService postsService, S3Service s3Service, UserService userService, PostDownloadService postDownloadService, FileUploadService fileUploadService) {
+    public PostsController(PostsService postsService, S3Service s3Service, UserService userService, PostDownloadService postDownloadService, FileUploadService fileUploadService, SellingService sellingService) {
+        this.sellingService = sellingService;
         this.postsService = postsService;
         this.s3Service = s3Service;
         this.userService = userService;
@@ -66,7 +69,8 @@ public class PostsController {
     // while the "file" part is the uploaded song file.
     @PostMapping(path ="/create")
     public PostsDTO createPost(@RequestPart("post") String postJson,
-                            @RequestPart("file") MultipartFile file) throws IOException {
+                            @RequestPart("file") MultipartFile file,
+                            @RequestPart(value = "download", required = false) MultipartFile download) throws IOException {
                     
         // Get the authenticated user
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
@@ -80,6 +84,14 @@ public class PostsController {
         // Validate file type and size based on user role
         //validateFileTypeForUser(file, user);
         fileUploadService.validateFileForUserByCategory(file, user, "audio"); // Role-based size limits and file types
+
+        // Parse the post first so a bad price fails before anything is uploaded
+        ObjectMapper mapper = new ObjectMapper();
+        Posts posts = mapper.readValue(postJson, Posts.class);
+
+        // For sale: checks the price and payout setup, and uploads the paid file privately.
+        // "file" stays the public track everyone can play (the preview).
+        sellingService.prepareListing(posts, posts.getPrice(), download, user);
         
         // Upload file to S3 bucket with unique filename and folder organization
         String keyName = fileUploadService.generateUniqueFilenameWithFolder(file, "audio/posts");
@@ -90,10 +102,6 @@ public class PostsController {
         // Upload the file and get its S3 URL
         String s3Url = s3Service.uploadFile(keyName, filePath);
         tempFile.delete();
-        
-        // Parse post JSON and set fields
-        ObjectMapper mapper = new ObjectMapper();
-        Posts posts = mapper.readValue(postJson, Posts.class);
         
         // Set the S3 URL (e.g., to the "music" field) in the Posts entity
         posts.setMusic(s3Url);

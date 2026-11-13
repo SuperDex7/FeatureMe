@@ -15,6 +15,8 @@ import org.springframework.scheduling.annotation.Async;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.core.async.AsyncRequestBody;
 import software.amazon.awssdk.services.s3.S3AsyncClient;
+import software.amazon.awssdk.services.s3.presigner.S3Presigner;
+import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
 
 
 @Service
@@ -26,6 +28,16 @@ public class S3Service
 	
 	@Autowired
 	private S3AsyncClient s3AsyncClient;
+
+	@Autowired
+	private S3Presigner s3Presigner;
+
+	/**
+	 * Files only buyers may download live under this prefix. They're uploaded
+	 * without any public URL being stored or returned; the bucket policy must
+	 * not make this prefix public (see PAID_DOWNLOADS.md).
+	 */
+	public static final String PRIVATE_PREFIX = "private/";
 
 	private final String bucketName = "featuremellc";
     private final String region = "us-east-2";
@@ -185,7 +197,44 @@ public class S3Service
 		if (extension.endsWith(".png")) return "image/png";
 		if (extension.endsWith(".gif")) return "image/gif";
 		if (extension.endsWith(".pdf")) return "application/pdf";
+		if (extension.endsWith(".zip")) return "application/zip";
 		
 		return "application/octet-stream";
+	}
+
+	/**
+	 * Uploads a private file (e.g. a paid download). Returns nothing usable by
+	 * clients: the key stays on the server and files are fetched only through
+	 * {@link #privateDownloadUrl}.
+	 */
+	public void uploadPrivateFile(String keyName, Path file, long size) {
+		if (!keyName.startsWith(PRIVATE_PREFIX)) {
+			throw new IllegalArgumentException("Private files must be under " + PRIVATE_PREFIX);
+		}
+		PutObjectRequest putObjectRequest = PutObjectRequest.builder()
+			.bucket(bucketName)
+			.key(keyName)
+			.contentType(getContentType(keyName))
+			.contentLength(size)
+			.build();
+		s3Client.putObject(putObjectRequest, RequestBody.fromFile(file));
+	}
+
+	/** A link that downloads a private file as fileName and stops working after validFor */
+	public String privateDownloadUrl(String keyName, String fileName, java.time.Duration validFor) {
+		if (keyName == null || !keyName.startsWith(PRIVATE_PREFIX)) {
+			throw new IllegalArgumentException("Not a private file");
+		}
+		String safeName = fileName == null ? "download" : fileName.replaceAll("[\\r\\n\"\\\\]", "_");
+		GetObjectRequest get = GetObjectRequest.builder()
+			.bucket(bucketName)
+			.key(keyName)
+			.responseContentDisposition("attachment; filename=\"" + safeName.replaceAll("[^\\x20-\\x7E]", "_")
+				+ "\"; filename*=UTF-8''" + java.net.URLEncoder.encode(safeName, java.nio.charset.StandardCharsets.UTF_8).replace("+", "%20"))
+			.build();
+		return s3Presigner.presignGetObject(GetObjectPresignRequest.builder()
+			.signatureDuration(validFor)
+			.getObjectRequest(get)
+			.build()).url().toString();
 	}
 }

@@ -8,6 +8,7 @@ import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.S3AsyncClient;
+import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 
 @Configuration
 public class AwsConfig {
@@ -32,6 +33,14 @@ public class AwsConfig {
 	S3AsyncClient s3AsyncClient(){
 		AwsBasicCredentials awsCreds = AwsBasicCredentials.create(accessKeyId, secretKey);
 		return S3AsyncClient.builder().region(Region.of(region))
+				.credentialsProvider(StaticCredentialsProvider.create(awsCreds)).build();
+	}
+
+	/** Signs short-lived download links for private files (paid downloads) */
+	@Bean
+	S3Presigner s3Presigner(){
+		AwsBasicCredentials awsCreds = AwsBasicCredentials.create(accessKeyId, secretKey);
+		return S3Presigner.builder().region(Region.of(region))
 				.credentialsProvider(StaticCredentialsProvider.create(awsCreds)).build();
 	}
 }

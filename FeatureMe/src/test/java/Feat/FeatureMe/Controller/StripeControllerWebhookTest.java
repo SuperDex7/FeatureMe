@@ -46,7 +46,7 @@ import Feat.FeatureMe.config.SecurityConfig;
 
 @WebMvcTest(controllers = StripeController.class)
 @Import(SecurityConfig.class)
-@TestPropertySource(properties = { "stripe.webhook.secret=whsec_test", "frontend.url=https://featureme.test" })
+@TestPropertySource(properties = { "stripe.webhook.secret=whsec_test", "stripe.connect.webhook.secret=whsec_connect", "frontend.url=https://featureme.test" })
 @DisplayName("Stripe webhook")
 class StripeControllerWebhookTest {
 
@@ -55,6 +55,8 @@ class StripeControllerWebhookTest {
     @Autowired private MockMvc mockMvc;
 
     @MockitoBean private UserService userService;
+    @MockitoBean private Feat.FeatureMe.Service.SellingService sellingService;
+    @MockitoBean private Feat.FeatureMe.Service.PostPurchaseService postPurchaseService;
     @MockitoBean private Feat.FeatureMe.Service.AppleSubscriptionService appleSubscriptionService;
     @MockitoBean private SubscriptionAccess subscriptionAccess;
     @MockitoBean private JwtService jwtService;
@@ -88,8 +90,12 @@ class StripeControllerWebhookTest {
     }
 
     private static String signature(String payload) throws Exception {
+        return signature(payload, SECRET);
+    }
+
+    private static String signature(String payload, String secret) throws Exception {
         long timestamp = System.currentTimeMillis() / 1000;
-        String sig = Webhook.Util.computeHmacSha256(SECRET, timestamp + "." + payload);
+        String sig = Webhook.Util.computeHmacSha256(secret, timestamp + "." + payload);
         return "t=" + timestamp + ",v1=" + sig;
     }
 
@@ -189,5 +195,83 @@ class StripeControllerWebhookTest {
             .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.success").value(false));
         verify(subscriptionAccess, never()).apply(any(), any(), any(), any(), any());
         verify(userService, never()).saveUser(any());
+    }
+
+    // ---- Paid posts ----
+
+    private static final String PURCHASE_SESSION = "{\"id\":\"cs_9\",\"object\":\"checkout.session\",\"mode\":\"payment\","
+        + "\"payment_status\":\"%s\",\"payment_intent\":\"pi_9\",\"metadata\":{\"kind\":\"post_purchase\","
+        + "\"postId\":\"p1\",\"buyerId\":\"b1\",\"buyerUserName\":\"buyer\",\"priceCents\":\"500\"}}";
+
+    @Test
+    @DisplayName("a paid post checkout records the purchase from the session's metadata")
+    void postPurchasePaid() throws Exception {
+        String payload = event(Stripe.API_VERSION, "checkout.session.completed", PURCHASE_SESSION.formatted("paid"));
+        send(payload, signature(payload)).andExpect(status().isOk());
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<java.util.Map<String, String>> meta = ArgumentCaptor.forClass(java.util.Map.class);
+        verify(postPurchaseService).recordPaid(eq("cs_9"), eq("pi_9"), meta.capture(), any());
+        assertThat(meta.getValue()).containsEntry("postId", "p1").containsEntry("buyerId", "b1");
+        verify(subscriptionAccess, never()).apply(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("an unpaid checkout (bank transfer still pending) isn't recorded until async_payment_succeeded")
+    void postPurchaseAsync() throws Exception {
+        String pending = event(Stripe.API_VERSION, "checkout.session.completed", PURCHASE_SESSION.formatted("unpaid"));
+        send(pending, signature(pending)).andExpect(status().isOk());
+        verify(postPurchaseService, never()).recordPaid(any(), any(), any(), any());
+
+        String paid = event(Stripe.API_VERSION, "checkout.session.async_payment_succeeded", PURCHASE_SESSION.formatted("paid"));
+        send(paid, signature(paid)).andExpect(status().isOk());
+        verify(postPurchaseService).recordPaid(eq("cs_9"), eq("pi_9"), any(), any());
+    }
+
+    @Test
+    @DisplayName("a full refund removes access; a partial refund doesn't")
+    void refunds() throws Exception {
+        String partial = event(Stripe.API_VERSION, "charge.refunded",
+            "{\"id\":\"ch_1\",\"object\":\"charge\",\"payment_intent\":\"pi_9\",\"refunded\":false,\"amount_refunded\":100}");
+        send(partial, signature(partial)).andExpect(status().isOk());
+        verify(postPurchaseService, never()).markRefunded(any(), any());
+
+        String full = event(Stripe.API_VERSION, "charge.refunded",
+            "{\"id\":\"ch_1\",\"object\":\"charge\",\"payment_intent\":\"pi_9\",\"refunded\":true,\"amount_refunded\":546}");
+        send(full, signature(full)).andExpect(status().isOk());
+        verify(postPurchaseService).markRefunded(eq("pi_9"), any());
+    }
+
+    @Test
+    @DisplayName("a chargeback suspends access; winning it restores access, losing it ends access")
+    void disputes() throws Exception {
+        String opened = event(Stripe.API_VERSION, "charge.dispute.created",
+            "{\"id\":\"dp_1\",\"object\":\"dispute\",\"payment_intent\":\"pi_9\",\"status\":\"needs_response\"}");
+        send(opened, signature(opened)).andExpect(status().isOk());
+        verify(postPurchaseService).markDisputed(eq("pi_9"), any());
+
+        String won = event(Stripe.API_VERSION, "charge.dispute.closed",
+            "{\"id\":\"dp_1\",\"object\":\"dispute\",\"payment_intent\":\"pi_9\",\"status\":\"won\"}");
+        send(won, signature(won)).andExpect(status().isOk());
+        verify(postPurchaseService).markDisputeWon(eq("pi_9"), any());
+
+        String lost = event(Stripe.API_VERSION, "charge.dispute.closed",
+            "{\"id\":\"dp_2\",\"object\":\"dispute\",\"payment_intent\":\"pi_8\",\"status\":\"lost\"}");
+        send(lost, signature(lost)).andExpect(status().isOk());
+        verify(postPurchaseService).markRefunded(eq("pi_8"), any());
+    }
+
+    @Test
+    @DisplayName("creator account updates are accepted when signed by the Connect endpoint's secret")
+    void connectAccountUpdated() throws Exception {
+        String payload = event(Stripe.API_VERSION, "account.updated",
+            "{\"id\":\"acct_1\",\"object\":\"account\",\"capabilities\":{\"transfers\":\"active\"},\"payouts_enabled\":true}");
+        send(payload, signature(payload, "whsec_connect")).andExpect(status().isOk());
+        verify(sellingService).setSellerReady("acct_1", true);
+
+        String forged = event(Stripe.API_VERSION, "account.updated",
+            "{\"id\":\"acct_2\",\"object\":\"account\",\"capabilities\":{\"transfers\":\"active\"}}");
+        send(forged, signature(forged, "whsec_wrong")).andExpect(status().isBadRequest());
+        verify(sellingService, never()).setSellerReady(eq("acct_2"), org.mockito.ArgumentMatchers.anyBoolean());
     }
 }

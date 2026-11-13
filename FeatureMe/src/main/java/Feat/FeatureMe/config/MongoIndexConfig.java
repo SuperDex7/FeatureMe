@@ -71,6 +71,9 @@ public class MongoIndexConfig implements CommandLineRunner {
         // Notifications (paged per user, newest first)
         createNotificationIndexes();
 
+        // Paid post purchases
+        createPostPurchaseIndexes();
+
         // Older versions of this class auto-deleted user data; remove those indexes
         dropDataExpiryIndexes();
         
@@ -412,6 +415,31 @@ public class MongoIndexConfig implements CommandLineRunner {
             
         } catch (Exception e) {
             System.err.println("Error creating demo indexes: " + e.getMessage());
+        }
+    }
+
+    /**
+     * The unique checkout session index is what makes recording a sale
+     * idempotent when Stripe sends the same webhook more than once.
+     */
+    private void createPostPurchaseIndexes() {
+        IndexOperations indexOps = mongoTemplate.indexOps("post_purchases");
+        try {
+            indexOps.ensureIndex(new Index().on("checkoutSessionId", org.springframework.data.domain.Sort.Direction.ASC)
+                                            .unique()
+                                            .named("purchase_session_idx"));
+            indexOps.ensureIndex(new Index().on("buyerId", org.springframework.data.domain.Sort.Direction.ASC)
+                                            .on("postId", org.springframework.data.domain.Sort.Direction.ASC)
+                                            .named("purchase_buyer_post_idx"));
+            indexOps.ensureIndex(new Index().on("buyerId", org.springframework.data.domain.Sort.Direction.ASC)
+                                            .on("createdAt", org.springframework.data.domain.Sort.Direction.DESC)
+                                            .named("purchase_buyer_time_idx"));
+            indexOps.ensureIndex(new Index().on("paymentIntentId", org.springframework.data.domain.Sort.Direction.ASC)
+                                            .named("purchase_payment_idx"));
+            indexOps.ensureIndex(new Index().on("sellerId", org.springframework.data.domain.Sort.Direction.ASC)
+                                            .named("purchase_seller_idx"));
+        } catch (Exception e) {
+            System.err.println("Error creating post purchase indexes: " + e.getMessage());
         }
     }
 

@@ -50,6 +50,11 @@ public class User implements UserDetails{
     private String appleSubscriptionStatus; // App Store: active, cancel_at_period_end, grace_period, billing_retry, expired, refunded, revoked
     private Long appleNotificationSignedAt; // signedDate of the newest App Store notification applied (older ones are ignored)
 
+    // Selling (Stripe Connect Express account that receives sale payouts)
+    @Indexed
+    private String stripeConnectAccountId;
+    private boolean sellerReady; // Stripe can send this account money (transfers capability active)
+
     private int followersCount = 0;
     private int followingCount = 0;
 
@@ -378,5 +383,21 @@ public class User implements UserDetails{
     @Override
     public String getUsername() {
         return email;
+    }
+
+    public String getStripeConnectAccountId() {
+        return stripeConnectAccountId;
+    }
+
+    public void setStripeConnectAccountId(String stripeConnectAccountId) {
+        this.stripeConnectAccountId = stripeConnectAccountId;
+    }
+
+    public boolean isSellerReady() {
+        return sellerReady;
+    }
+
+    public void setSellerReady(boolean sellerReady) {
+        this.sellerReady = sellerReady;
     }
 }

@@ -1,0 +1,152 @@
+package Feat.FeatureMe.Service;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
+import org.springframework.stereotype.Service;
+
+import com.mongodb.client.result.UpdateResult;
+
+import Feat.FeatureMe.Dto.NotificationsDTO;
+import Feat.FeatureMe.Entity.PostPurchase;
+
+/**
+ * Purchase records. Every write is a single atomic MongoDB update, and a
+ * purchase is keyed by its Stripe Checkout Session, so Stripe delivering the
+ * same webhook twice (which it does) records the sale once.
+ */
+@Service
+public class PostPurchaseService {
+
+    /** Metadata keys put on the Checkout Session (and read back from the webhook) */
+    public static final String KIND = "kind";
+    public static final String KIND_POST = "post_purchase";
+
+    private final MongoTemplate mongoTemplate;
+    private final NotificationService notificationService;
+
+    public PostPurchaseService(MongoTemplate mongoTemplate, NotificationService notificationService) {
+        this.mongoTemplate = mongoTemplate;
+        this.notificationService = notificationService;
+    }
+
+    /**
+     * Records a paid checkout. Everything except the Stripe ids comes from the
+     * metadata the server put on the session when it was created, so nothing
+     * here is taken from the buyer.
+     *
+     * @return true if this call recorded it, false if it was already recorded
+     */
+    public boolean recordPaid(String checkoutSessionId, String paymentIntentId, Map<String, String> metadata, Instant now) {
+        Query query = new Query(Criteria.where("checkoutSessionId").is(checkoutSessionId));
+        Update update = new Update()
+            .setOnInsert("checkoutSessionId", checkoutSessionId)
+            .setOnInsert("paymentIntentId", paymentIntentId)
+            .setOnInsert("postId", metadata.get("postId"))
+            .setOnInsert("postTitle", metadata.get("postTitle"))
+            .setOnInsert("downloadKey", metadata.get("downloadKey"))
+            .setOnInsert("downloadFileName", metadata.get("downloadFileName"))
+            .setOnInsert("buyerId", metadata.get("buyerId"))
+            .setOnInsert("buyerUserName", metadata.get("buyerUserName"))
+            .setOnInsert("sellerId", metadata.get("sellerId"))
+            .setOnInsert("sellerUserName", metadata.get("sellerUserName"))
+            .setOnInsert("sellerAccountId", metadata.get("sellerAccountId"))
+            .setOnInsert("priceCents", parseCents(metadata.get("priceCents")))
+            .setOnInsert("serviceFeeCents", parseCents(metadata.get("serviceFeeCents")))
+            .setOnInsert("platformCutCents", parseCents(metadata.get("platformCutCents")))
+            .setOnInsert("sellerCents", parseCents(metadata.get("sellerCents")))
+            .setOnInsert("currency", metadata.getOrDefault("currency", "usd"))
+            .setOnInsert("status", PostPurchase.PAID)
+            .setOnInsert("createdAt", now)
+            .setOnInsert("updatedAt", now);
+        boolean inserted;
+        try {
+            UpdateResult result = mongoTemplate.upsert(query, update, PostPurchase.class);
+            inserted = result.getUpsertedId() != null;
+        } catch (DuplicateKeyException e) {
+            // The same webhook arriving twice at once: the other one recorded it
+            inserted = false;
+        }
+        if (inserted) {
+            String seller = metadata.get("sellerUserName");
+            String buyer = metadata.get("buyerUserName");
+            if (seller != null && buyer != null) {
+                notificationService.notify(seller, metadata.get("postId"), buyer,
+                    buyer + " bought '" + metadata.get("postTitle") + "'", NotificationsDTO.NotiType.POST);
+            }
+        }
+        return inserted;
+    }
+
+    /** Refunds remove access. Returns how many purchases changed. */
+    public long markRefunded(String paymentIntentId, Instant now) {
+        return setStatus(paymentIntentId, List.of(PostPurchase.PAID, PostPurchase.DISPUTED), PostPurchase.REFUNDED, now);
+    }
+
+    /** A chargeback removes access while it's open */
+    public long markDisputed(String paymentIntentId, Instant now) {
+        return setStatus(paymentIntentId, List.of(PostPurchase.PAID), PostPurchase.DISPUTED, now);
+    }
+
+    /** A dispute decided in FeatureMe's favor gives access back */
+    public long markDisputeWon(String paymentIntentId, Instant now) {
+        return setStatus(paymentIntentId, List.of(PostPurchase.DISPUTED), PostPurchase.PAID, now);
+    }
+
+    private long setStatus(String paymentIntentId, List<String> from, String to, Instant now) {
+        if (paymentIntentId == null) return 0;
+        return mongoTemplate.updateMulti(
+            new Query(Criteria.where("paymentIntentId").is(paymentIntentId).and("status").in(from)),
+            new Update().set("status", to).set("updatedAt", now),
+            PostPurchase.class).getModifiedCount();
+    }
+
+    /** The buyer's newest paid purchase of this post, if they have one */
+    public Optional<PostPurchase> paidPurchase(String buyerId, String postId) {
+        Query query = new Query(Criteria.where("buyerId").is(buyerId).and("postId").is(postId)
+            .and("status").is(PostPurchase.PAID)).with(Sort.by(Sort.Direction.DESC, "createdAt")).limit(1);
+        return Optional.ofNullable(mongoTemplate.findOne(query, PostPurchase.class));
+    }
+
+    /** What a buyer has bought, newest first (refunded ones are left out) */
+    public List<PostPurchase> purchasesOf(String buyerId, int page, int size) {
+        Query query = new Query(Criteria.where("buyerId").is(buyerId)
+            .and("status").in(PostPurchase.PAID, PostPurchase.DISPUTED))
+            .with(Sort.by(Sort.Direction.DESC, "createdAt"))
+            .skip((long) page * size).limit(size);
+        return mongoTemplate.find(query, PostPurchase.class);
+    }
+
+    /** Which of these posts the buyer owns */
+    public List<String> ownedPostIds(String buyerId, List<String> postIds) {
+        Query query = new Query(Criteria.where("buyerId").is(buyerId).and("postId").in(postIds)
+            .and("status").is(PostPurchase.PAID));
+        return mongoTemplate.findDistinct(query, "postId", PostPurchase.class, String.class);
+    }
+
+    /** A creator's sales: count and their share, in cents */
+    public record SalesSummary(long sales, long earnedCents) { }
+
+    public SalesSummary salesOf(String sellerId) {
+        List<PostPurchase> sales = mongoTemplate.find(new Query(Criteria.where("sellerId").is(sellerId)
+            .and("status").is(PostPurchase.PAID)), PostPurchase.class);
+        return new SalesSummary(sales.size(), sales.stream().mapToLong(PostPurchase::getSellerCents).sum());
+    }
+
+    private static long parseCents(String value) {
+        if (value == null) return 0;
+        try {
+            return Long.parseLong(value);
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+}

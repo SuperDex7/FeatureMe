@@ -1,0 +1,97 @@
+package Feat.FeatureMe.Service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.time.Instant;
+import java.util.Map;
+
+import org.bson.BsonString;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
+
+import com.mongodb.client.result.UpdateResult;
+
+import Feat.FeatureMe.Entity.PostPurchase;
+
+@DisplayName("Purchase records")
+class PostPurchaseServiceTest {
+
+    private MongoTemplate mongo;
+    private NotificationService notifications;
+    private PostPurchaseService purchases;
+
+    private final Map<String, String> metadata = Map.of(
+        "kind", "post_purchase", "postId", "p1", "postTitle", "Night Drive",
+        "buyerId", "b1", "buyerUserName", "buyer", "sellerId", "s1", "sellerUserName", "seller",
+        "priceCents", "500", "sellerCents", "425", "downloadKey", "private/downloads/abc.wav");
+
+    @BeforeEach
+    void setUp() {
+        mongo = mock(MongoTemplate.class);
+        notifications = mock(NotificationService.class);
+        purchases = new PostPurchaseService(mongo, notifications);
+    }
+
+    @Test
+    @DisplayName("a paid checkout is recorded once, from the server's own metadata, and the creator is told")
+    void recordsOnce() {
+        when(mongo.upsert(any(Query.class), any(Update.class), eq(PostPurchase.class)))
+            .thenReturn(UpdateResult.acknowledged(0, 0L, new BsonString("new")));
+        assertThat(purchases.recordPaid("cs_1", "pi_1", metadata, Instant.EPOCH)).isTrue();
+
+        ArgumentCaptor<Query> query = ArgumentCaptor.forClass(Query.class);
+        ArgumentCaptor<Update> update = ArgumentCaptor.forClass(Update.class);
+        verify(mongo).upsert(query.capture(), update.capture(), eq(PostPurchase.class));
+        assertThat(query.getValue().getQueryObject().toJson()).contains("\"checkoutSessionId\": \"cs_1\"");
+        org.bson.Document onInsert = (org.bson.Document) update.getValue().getUpdateObject().get("$setOnInsert");
+        assertThat(onInsert).containsEntry("status", "PAID").containsEntry("priceCents", 500L)
+            .containsEntry("sellerCents", 425L).containsEntry("paymentIntentId", "pi_1")
+            .containsEntry("createdAt", Instant.EPOCH);
+        assertThat(update.getValue().getUpdateObject().keySet()).containsExactly("$setOnInsert");
+        verify(notifications).notify(eq("seller"), eq("p1"), eq("buyer"), anyString(), any());
+    }
+
+    @Test
+    @DisplayName("the same webhook again (or twice at once) changes nothing and notifies no one")
+    void duplicates() {
+        when(mongo.upsert(any(Query.class), any(Update.class), eq(PostPurchase.class)))
+            .thenReturn(UpdateResult.acknowledged(1, 0L, null));
+        assertThat(purchases.recordPaid("cs_1", "pi_1", metadata, Instant.EPOCH)).isFalse();
+
+        when(mongo.upsert(any(Query.class), any(Update.class), eq(PostPurchase.class)))
+            .thenThrow(new DuplicateKeyException("dup"));
+        assertThat(purchases.recordPaid("cs_1", "pi_1", metadata, Instant.EPOCH)).isFalse();
+        verify(notifications, never()).notify(anyString(), anyString(), anyString(), anyString(), any());
+    }
+
+    @Test
+    @DisplayName("refunds and disputes only move purchases between the right states")
+    void statusChanges() {
+        when(mongo.updateMulti(any(Query.class), any(Update.class), eq(PostPurchase.class)))
+            .thenReturn(UpdateResult.acknowledged(1, 1L, null));
+        ArgumentCaptor<Query> query = ArgumentCaptor.forClass(Query.class);
+
+        purchases.markDisputed("pi_1", Instant.EPOCH);
+        purchases.markRefunded("pi_1", Instant.EPOCH);
+        purchases.markDisputeWon("pi_1", Instant.EPOCH);
+        verify(mongo, org.mockito.Mockito.times(3)).updateMulti(query.capture(), any(Update.class), eq(PostPurchase.class));
+        assertThat(query.getAllValues().get(0).getQueryObject().toJson()).contains("\"$in\": [\"PAID\"]");
+        assertThat(query.getAllValues().get(1).getQueryObject().toJson()).contains("\"$in\": [\"PAID\", \"DISPUTED\"]");
+        assertThat(query.getAllValues().get(2).getQueryObject().toJson()).contains("\"$in\": [\"DISPUTED\"]");
+
+        assertThat(purchases.markRefunded(null, Instant.EPOCH)).isZero();
+    }
+}

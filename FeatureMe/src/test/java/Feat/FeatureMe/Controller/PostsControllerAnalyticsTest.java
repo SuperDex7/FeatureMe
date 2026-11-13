@@ -53,6 +53,7 @@ class PostsControllerAnalyticsTest {
     @Autowired private MockMvc mockMvc;
 
     @MockitoBean private PostsService postsService;
+    @MockitoBean private Feat.FeatureMe.Service.SellingService sellingService;
     @MockitoBean private S3Service s3Service;
     @MockitoBean private UserService userService;
     @MockitoBean private PostDownloadService postDownloadService;

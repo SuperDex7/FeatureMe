@@ -186,6 +186,16 @@ public class PostsService {
         // Set the new fields
         post.setPendingFeatures(requestedFeatures != null ? new ArrayList<>(requestedFeatures) : new ArrayList<>());
         post.setStatus(postStatus);
+
+        // Price and paid file only come from the server (PostsController checks
+        // them); the price in the client's JSON is never used directly
+        post.setSalePrice(posts.getPriceCents());
+        post.setDownloadKey(posts.getDownloadKey());
+        post.setDownloadFileName(posts.getDownloadFileName());
+        post.setDownloadSize(posts.getDownloadSize());
+        if (post.isForSale()) {
+            post.setFreeDownload(false);
+        }
         
         Posts savedPost = postsRepository.insert(post);
         PostsDTO postDto = new PostsDTO(
@@ -352,23 +362,6 @@ public class PostsService {
     }
     
     
-    public Posts updatePost(String id, Posts updatedPosts){
-        Posts posts = postsRepository.findById(id).orElseThrow(() -> new IllegalArgumentException("posts not found"));
-        posts = new Posts(
-            posts.getId(),
-            posts.getAuthor(),
-            updatedPosts.getTitle() != null && !updatedPosts.getTitle().isBlank() ? updatedPosts.getTitle() : posts.getTitle(),
-            updatedPosts.getDescription() != null && !updatedPosts.getDescription().isBlank() ? updatedPosts.getDescription() : posts.getDescription(),
-            updatedPosts.getFeatures() != null && !updatedPosts.getFeatures().isEmpty() ? updatedPosts.getFeatures() : posts.getFeatures(),
-            updatedPosts.getPrice() != 0 ? updatedPosts.getPrice() : posts.getPrice(),
-            updatedPosts.getGenre() != null && !updatedPosts.getGenre().isEmpty() ? updatedPosts.getGenre() : posts.getGenre(),
-            updatedPosts.getMusic() != null && !updatedPosts.getMusic().isBlank() ? updatedPosts.getMusic() : posts.getMusic(),
-            updatedPosts.getTime() != null ? updatedPosts.getTime() : posts.getTime(),
-            posts.getTotalViews(), // Preserve existing totalViews
-            posts.isFreeDownload()
-        );
-        return postsRepository.save(posts);
-    }
     
     
 

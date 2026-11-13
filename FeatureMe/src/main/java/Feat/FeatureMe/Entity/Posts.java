@@ -58,6 +58,20 @@ public class Posts {
     // Keep totalDownloads as cached field for performance (will be calculated from PostDownload collection)
     private int totalDownloads = 0;
 
+    // Selling. priceCents is what buyers are charged (price above is the same
+    // amount in dollars, for display). Both are only ever set by the server
+    // through setSalePrice, never from the client's JSON.
+    @JsonIgnore
+    private long priceCents = 0;
+    // The file buyers get: a private S3 object (never public, never sent to
+    // clients). The music field above is the public preview everyone hears.
+    @JsonIgnore
+    private String downloadKey;
+    @JsonIgnore
+    private String downloadFileName;
+    @JsonIgnore
+    private long downloadSize;
+
     public Posts() { }
 
     public Posts(String id, User author, String title, String description, List<String> features, double price, List<String> genre, String music, Instant time, int totalViews, boolean freeDownload) {
@@ -223,5 +237,48 @@ public class Posts {
 
     public void setFreeDownload(boolean freeDownload) {
         this.freeDownload = freeDownload;
+    }
+
+    public long getPriceCents() {
+        return priceCents;
+    }
+
+    /** Sets the sale price in cents (0 = not for sale) and the display price to match */
+    @JsonIgnore
+    public void setSalePrice(long priceCents) {
+        this.priceCents = priceCents;
+        this.price = priceCents / 100.0;
+    }
+
+    public String getDownloadKey() {
+        return downloadKey;
+    }
+
+    @JsonIgnore
+    public void setDownloadKey(String downloadKey) {
+        this.downloadKey = downloadKey;
+    }
+
+    public String getDownloadFileName() {
+        return downloadFileName;
+    }
+
+    @JsonIgnore
+    public void setDownloadFileName(String downloadFileName) {
+        this.downloadFileName = downloadFileName;
+    }
+
+    public long getDownloadSize() {
+        return downloadSize;
+    }
+
+    @JsonIgnore
+    public void setDownloadSize(long downloadSize) {
+        this.downloadSize = downloadSize;
+    }
+
+    /** For sale: has a price and a file to deliver */
+    public boolean isForSale() {
+        return priceCents > 0 && downloadKey != null;
     }
 }

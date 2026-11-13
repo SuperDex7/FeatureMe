@@ -217,27 +217,6 @@ class PostsServiceTest {
     }
 
     @Test
-    @DisplayName("Should update post successfully")
-    void testUpdatePost() {
-        // Arrange
-        Posts updatedPost = new Posts();
-        updatedPost.setId("post123");
-        updatedPost.setTitle("Updated Title");
-        updatedPost.setDescription("Updated Description");
-
-        when(postsRepository.findById("post123")).thenReturn(Optional.of(mockPost));
-        when(postsRepository.save(any(Posts.class))).thenReturn(updatedPost);
-
-        // Act
-        Posts result = postsService.updatePost("post123", updatedPost);
-
-        // Assert
-        assertNotNull(result);
-        assertEquals("Updated Title", result.getTitle());
-        verify(postsRepository, times(1)).save(any(Posts.class));
-    }
-
-    @Test
     @DisplayName("Should get all paginated posts")
     void testGetAllPagedPosts() {
         // Arrange - Mock repository to return empty page

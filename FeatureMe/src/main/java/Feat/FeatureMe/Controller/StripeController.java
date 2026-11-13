@@ -13,6 +13,13 @@ import com.stripe.model.StripeObject;
 import java.util.Optional;
 import com.stripe.model.Event;
 import com.stripe.model.Invoice;
+import com.stripe.model.Account;
+import com.stripe.model.Charge;
+import com.stripe.model.Dispute;
+import java.time.Instant;
+import Feat.FeatureMe.Service.PostPurchaseService;
+import Feat.FeatureMe.Service.SellingService;
+import Feat.FeatureMe.Service.StripeConnectGateway;
 import com.stripe.net.Webhook;
 import com.stripe.model.checkout.Session;
 import com.stripe.param.checkout.SessionCreateParams;
@@ -53,9 +60,15 @@ public class StripeController {
     private final UserService userService;
     private final AppleSubscriptionService appleSubscriptionService;
     private final SubscriptionAccess subscriptionAccess;
+    private final PostPurchaseService postPurchaseService;
+    private final SellingService sellingService;
     
     @Value("${stripe.webhook.secret}")
     private String webhookSecret;
+
+    /** Signing secret of the Connect webhook endpoint (events from creators' accounts); optional */
+    @Value("${stripe.connect.webhook.secret:}")
+    private String connectWebhookSecret;
     
     @Value("${apple.shared.secret:}")
     private String appleSharedSecret;
@@ -67,10 +80,13 @@ public class StripeController {
     //private String frontendUrl;
 
     public StripeController(UserService userService, AppleSubscriptionService appleSubscriptionService,
-            SubscriptionAccess subscriptionAccess){
+            SubscriptionAccess subscriptionAccess, PostPurchaseService postPurchaseService,
+            SellingService sellingService){
         this.userService = userService;
         this.appleSubscriptionService = appleSubscriptionService;
         this.subscriptionAccess = subscriptionAccess;
+        this.postPurchaseService = postPurchaseService;
+        this.sellingService = sellingService;
     }
     private String frontendUrl = "https://featureme.co";
     
@@ -220,9 +236,12 @@ public class StripeController {
         try {
             event = Webhook.constructEvent(payload, sigHeader, webhookSecret);
         } catch (SignatureVerificationException e) {
-            // Not from Stripe (or the wrong secret): reject it
-            System.err.println("❌ Webhook signature check failed: " + e.getMessage());
-            return ResponseEntity.badRequest().body("Invalid signature");
+            event = connectEvent(payload, sigHeader);
+            if (event == null) {
+                // Not from Stripe (or the wrong secret): reject it
+                System.err.println("❌ Webhook signature check failed: " + e.getMessage());
+                return ResponseEntity.badRequest().body("Invalid signature");
+            }
         }
         try {
             
@@ -255,11 +274,47 @@ public class StripeController {
                         stripeUpdate(subscription.getCustomer(), "canceled", SubscriptionAccess.Access.REMOVE, null, "subscription deleted");
                     }
                 }
-                case "checkout.session.completed" -> {
+                case "checkout.session.completed", "checkout.session.async_payment_succeeded" -> {
                     Session session = (Session) eventObject(event);
                     if (session != null && "subscription".equals(session.getMode()) && session.getSubscription() != null) {
                         stripeUpdate(session.getCustomer(), "active", SubscriptionAccess.Access.GRANT,
                             new Update().set("stripeSubscriptionId", session.getSubscription()), "checkout completed " + session.getId());
+                    } else if (session != null && isPostPurchase(session) && "paid".equals(session.getPaymentStatus())) {
+                        boolean recorded = postPurchaseService.recordPaid(session.getId(), session.getPaymentIntent(),
+                            session.getMetadata(), Instant.now());
+                        System.out.println("Stripe: post " + session.getMetadata().get("postId") + " bought by "
+                            + session.getMetadata().get("buyerUserName") + (recorded ? "" : " (already recorded)"));
+                    }
+                }
+                // Paid posts: a full refund or an open chargeback takes the download away
+                case "charge.refunded" -> {
+                    Charge charge = (Charge) eventObject(event);
+                    if (charge != null && Boolean.TRUE.equals(charge.getRefunded())) {
+                        long changed = postPurchaseService.markRefunded(charge.getPaymentIntent(), Instant.now());
+                        if (changed > 0) System.out.println("Stripe: purchase refunded (" + charge.getPaymentIntent() + ")");
+                    }
+                }
+                case "charge.dispute.created" -> {
+                    Dispute dispute = (Dispute) eventObject(event);
+                    if (dispute != null) {
+                        long changed = postPurchaseService.markDisputed(dispute.getPaymentIntent(), Instant.now());
+                        if (changed > 0) System.out.println("Stripe: purchase disputed (" + dispute.getPaymentIntent() + ")");
+                    }
+                }
+                case "charge.dispute.closed" -> {
+                    Dispute dispute = (Dispute) eventObject(event);
+                    if (dispute != null && "won".equals(dispute.getStatus())) {
+                        postPurchaseService.markDisputeWon(dispute.getPaymentIntent(), Instant.now());
+                    } else if (dispute != null && "lost".equals(dispute.getStatus())) {
+                        postPurchaseService.markRefunded(dispute.getPaymentIntent(), Instant.now());
+                    }
+                }
+                // A creator's Stripe account changed (only sent to the Connect endpoint)
+                case "account.updated" -> {
+                    Account account = (Account) eventObject(event);
+                    if (account != null) {
+                        sellingService.setSellerReady(account.getId(),
+                            StripeConnectGateway.accountState(account).canReceive());
                     }
                 }
                 default -> { }
@@ -274,6 +329,21 @@ public class StripeController {
         }
     }
 
+
+    private static boolean isPostPurchase(Session session) {
+        return "payment".equals(session.getMode()) && session.getMetadata() != null
+            && PostPurchaseService.KIND_POST.equals(session.getMetadata().get(PostPurchaseService.KIND));
+    }
+
+    /** The event, if it was signed by the Connect endpoint's secret instead */
+    private Event connectEvent(String payload, String sigHeader) {
+        if (connectWebhookSecret == null || connectWebhookSecret.isBlank()) return null;
+        try {
+            return Webhook.constructEvent(payload, sigHeader, connectWebhookSecret);
+        } catch (SignatureVerificationException e) {
+            return null;
+        }
+    }
 
     /** Sets the Stripe status (and any extra fields) on the customer's account and gives or takes away Plus */
     private void stripeUpdate(String customerId, String status, SubscriptionAccess.Access access, Update extra, String what) {
