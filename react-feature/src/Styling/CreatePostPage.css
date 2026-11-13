@@ -252,55 +252,70 @@
   color: var(--fm-accent-light);
 }
 
-/* ---------- Downloads switch ---------- */
+/* ---------- Downloads and selling ---------- */
 
-.fm-create__switch {
-  position: relative;
+.fm-create__options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--fm-space-2);
+}
+
+.fm-create__option {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--fm-space-2);
+  padding: var(--fm-space-3);
+  border: 1px solid var(--fm-border-strong);
+  border-radius: var(--fm-radius-md);
+  background: var(--fm-surface-2);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.fm-create__option:hover {
+  border-color: var(--fm-surface-3);
+}
+
+.fm-create__option.is-selected {
+  border-color: var(--fm-accent);
+  background: var(--fm-accent-soft);
+}
+
+.fm-create__option input {
+  flex: none;
+  margin: 3px 0 0;
+  accent-color: var(--fm-accent);
+}
+
+.fm-create__option input:focus-visible {
+  box-shadow: var(--fm-focus-ring);
+}
+
+.fm-create__sale {
+  display: grid;
+  gap: var(--fm-space-4);
+}
+
+.fm-create__price {
   display: flex;
   align-items: center;
-  gap: var(--fm-space-3);
-  cursor: pointer;
+  gap: var(--fm-space-2);
+  max-width: 200px;
+  font-weight: 600;
 }
 
-.fm-create__switch input {
-  position: absolute;
-  opacity: 0;
-  width: 1px;
-  height: 1px;
+.fm-create__sale-pick {
+  justify-self: start;
 }
 
-.fm-create__switch-track {
-  flex: none;
-  position: relative;
-  width: 44px;
-  height: 26px;
-  border-radius: var(--fm-radius-pill);
-  background: var(--fm-surface-3);
-  transition: background 0.15s ease;
+.fm-create__sale-setup a {
+  color: var(--fm-accent-text);
 }
 
-.fm-create__switch-track::after {
-  content: "";
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: var(--fm-text);
-  transition: transform 0.15s ease;
-}
-
-.fm-create__switch input:checked + .fm-create__switch-track {
-  background: var(--fm-accent);
-}
-
-.fm-create__switch input:checked + .fm-create__switch-track::after {
-  transform: translateX(18px);
-}
-
-.fm-create__switch input:focus-visible + .fm-create__switch-track {
-  box-shadow: var(--fm-focus-ring);
+@media (max-width: 640px) {
+  .fm-create__options {
+    grid-template-columns: 1fr;
+  }
 }
 
 .fm-create__switch-text {

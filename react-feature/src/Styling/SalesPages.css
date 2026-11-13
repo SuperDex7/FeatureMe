@@ -1,0 +1,213 @@
+/* Selling and Purchases pages, plus the buy box on posts. Values from tokens.css. */
+
+.fm-sales {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: var(--fm-space-10) var(--fm-space-6) var(--fm-space-12);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--fm-space-5);
+}
+
+.fm-sales__title {
+  margin: 0;
+  font-family: var(--fm-font-display);
+  font-size: var(--fm-text-3xl);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.fm-sales__subtitle {
+  margin: var(--fm-space-2) 0 0;
+  color: var(--fm-text-2);
+}
+
+.fm-sales__muted {
+  margin: 0;
+  color: var(--fm-muted);
+  font-size: var(--fm-text-md);
+}
+
+.fm-sales__card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fm-space-4);
+}
+
+.fm-sales__card p {
+  margin: 0;
+}
+
+.fm-sales__card-title {
+  display: flex;
+  align-items: center;
+  gap: var(--fm-space-2);
+  margin: 0;
+  font-family: var(--fm-font-display);
+  font-size: var(--fm-text-xl);
+  font-weight: 600;
+}
+
+.fm-sales__status {
+  display: flex;
+  align-items: center;
+  gap: var(--fm-space-2);
+  font-weight: 600;
+}
+
+.fm-sales__status--ok svg {
+  color: var(--fm-accent-light);
+}
+
+.fm-sales__stats {
+  display: flex;
+  gap: var(--fm-space-8);
+}
+
+.fm-sales__stats div {
+  display: flex;
+  flex-direction: column;
+}
+
+.fm-sales__stats strong {
+  font-family: var(--fm-font-display);
+  font-size: var(--fm-text-2xl);
+}
+
+.fm-sales__stats span {
+  color: var(--fm-muted);
+  font-size: var(--fm-text-sm);
+}
+
+.fm-sales__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fm-space-2);
+}
+
+.fm-sales__steps {
+  display: grid;
+  gap: var(--fm-space-3);
+  margin: 0;
+  padding-left: var(--fm-space-5);
+}
+
+.fm-sales__steps li {
+  padding-left: var(--fm-space-1);
+  color: var(--fm-text-2);
+}
+
+.fm-sales__steps li::marker {
+  color: var(--fm-accent-light);
+  font-weight: 700;
+}
+
+.fm-sales__steps strong {
+  display: block;
+  color: var(--fm-text);
+}
+
+.fm-sales__steps span {
+  display: block;
+}
+
+.fm-sales__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fm-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fm-sales__item {
+  display: flex;
+  align-items: center;
+  gap: var(--fm-space-3);
+}
+
+.fm-sales__item-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--fm-radius-md);
+  background: var(--fm-accent-soft);
+  color: var(--fm-accent-light);
+}
+
+.fm-sales__item-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.fm-sales__item-title {
+  overflow: hidden;
+  color: var(--fm-text);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fm-sales__empty {
+  align-items: center;
+  text-align: center;
+  color: var(--fm-muted);
+}
+
+.fm-sales__more {
+  align-self: center;
+}
+
+/* Buy box on a post */
+.fm-buy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--fm-space-3);
+  padding: var(--fm-space-4);
+  border: 1px solid var(--fm-border-strong);
+  border-radius: var(--fm-radius-lg);
+  background: var(--fm-surface-2);
+}
+
+.fm-buy__price {
+  display: flex;
+  flex-direction: column;
+  margin-right: auto;
+}
+
+.fm-buy__price strong {
+  font-family: var(--fm-font-display);
+  font-size: var(--fm-text-xl);
+}
+
+.fm-buy__price span,
+.fm-buy__note {
+  color: var(--fm-muted);
+  font-size: var(--fm-text-sm);
+}
+
+.fm-buy__note {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+@media (max-width: 640px) {
+  .fm-sales {
+    padding: var(--fm-space-6) var(--fm-space-4) var(--fm-space-10);
+  }
+
+  .fm-sales__item {
+    flex-wrap: wrap;
+  }
+
+  .fm-sales__item .fm-btn {
+    width: 100%;
+    justify-content: center;
+  }
+}

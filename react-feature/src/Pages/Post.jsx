@@ -6,12 +6,14 @@ import AudioPlayer2 from "../Components/AudioPlayer2";
 import LikesSection from "../Components/LikesSection";
 import CommentSection2 from "../Components/CommentSection2";
 import ViewsAnalytics from "../Components/ViewsAnalytics";
+import BuyBox from "../Components/BuyBox";
 import Dialog from "../Components/ui/Dialog";
 import Icon from "../Components/ui/Icon";
 import PlusBadge from "../Components/ui/PlusBadge";
 import api, { getCurrentUserSafe } from "../services/AuthService";
 import { deletePost } from "../services/PostsService";
 import { bannerStyle } from "../utils/banner";
+import { formatCents } from "../services/SalesService";
 import { recordView } from "../utils/views";
 import "../Styling/PostPage.css";
 
@@ -129,6 +131,7 @@ function Post() {
   const likeTotal = Math.max(0, (post.totalLikes ?? initialLikes) + likes.length - initialLikes);
   const statusLabel = STATUS_LABELS[post.status];
   const totalComments = post.totalComments ?? comments.length;
+  const forSale = post.price > 0;
 
   const play = () => {
     setPlayerOpen(true);
@@ -181,6 +184,7 @@ function Post() {
               <div className="fm-track__labels">
                 {statusLabel && <span className="fm-pill fm-pill--accent">{statusLabel}</span>}
                 {post.freeDownload && <span className="fm-track__label">Free download</span>}
+                {forSale && <span className="fm-track__label">{formatCents(Math.round(post.price * 100))}</span>}
                 {genres.map((genre) => (
                   <a key={genre} href={`/feed?genre=${encodeURIComponent(genre)}`} className="fm-track__label">{genre}</a>
                 ))}
@@ -248,6 +252,8 @@ function Post() {
 
           <div className="fm-track__layout">
             <div className="fm-track__main">
+              {forSale && <BuyBox post={post} currentUser={currentUser} isOwner={isOwner} />}
+
               {playerOpen && (
                 <section className="fm-card fm-track__player" aria-label="Player">
                   <AudioPlayer2
@@ -346,7 +352,7 @@ function Post() {
                   )}
                   <div>
                     <dt>Download</dt>
-                    <dd>{post.freeDownload ? "Free, from the player" : "Not available"}</dd>
+                    <dd>{forSale ? `For sale, ${formatCents(Math.round(post.price * 100))}` : post.freeDownload ? "Free, from the player" : "Not available"}</dd>
                   </div>
                   {isOwner && (
                     <div>

@@ -22,6 +22,8 @@ import Post from './Pages/Post.jsx'
 import PendingFeatures from './Components/PendingFeatures.jsx'
 import MessagesPage from './Pages/MessagesPage.jsx'
 import SubscriptionPage from './Pages/SubscriptionPage.jsx'
+import SellingPage from './Pages/SellingPage.jsx'
+import PurchasesPage from './Pages/PurchasesPage.jsx'
 import UserSearch from './Pages/UserSearch.jsx'
 import PrivacyPage from './Pages/PrivacyPage.jsx'
 
@@ -44,6 +46,8 @@ const router = createBrowserRouter([
       {path: 'pending-features', element: <ProtectedRoute><PendingFeatures /></ProtectedRoute>},
       {path: 'messages', element: <ProtectedRoute><MessagesPage /></ProtectedRoute>},
       {path: 'subscription', element: <ProtectedRoute><SubscriptionPage /></ProtectedRoute>},
+      {path: 'selling', element: <ProtectedRoute><SellingPage /></ProtectedRoute>},
+      {path: 'purchases', element: <ProtectedRoute><PurchasesPage /></ProtectedRoute>},
       {path: 'user-search', element: <ProtectedRoute><UserSearch /></ProtectedRoute>},
       {path: '*', element: <h1>404</h1>}
     ],

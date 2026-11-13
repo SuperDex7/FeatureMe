@@ -231,6 +231,8 @@ function Header() {
                   <li><a href="/create-post"><Icon name="plus" size={18} />Create post</a></li>
                   <li><a href="/messages"><Icon name="message" size={18} />Messages</a></li>
                   <li><a href="/pending-features"><Icon name="music" size={18} />Feature requests</a></li>
+                  <li><a href="/purchases"><Icon name="bag" size={18} />Purchases</a></li>
+                  <li><a href="/selling"><Icon name="wallet" size={18} />Selling</a></li>
                   <li>
                     <a href="/subscription">
                       <Icon name="star" size={18} />

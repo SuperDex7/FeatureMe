@@ -5,6 +5,7 @@ import Icon from "../Components/ui/Icon";
 import PlusBadge from "../Components/ui/PlusBadge";
 import UserPicker from "../Components/ui/UserPicker";
 import api, { getCurrentUser } from "../services/AuthService";
+import { formatCents, getSellerStatus } from "../services/SalesService";
 import { POST_TYPES, MUSIC_GENRES } from "../constants/genres";
 import { bannerStyle } from "../utils/banner";
 import "../Styling/CreatePostPage.css";
@@ -18,6 +19,9 @@ const UPLOAD_RULES = {
   USERPLUS: { extensions: ["mp3", "wav"], maxMB: 90, accept: ".mp3,.wav,audio/mpeg,audio/wav", label: "MP3 or WAV, up to 90 MB" },
   USER: { extensions: ["mp3"], maxMB: 15, accept: ".mp3,audio/mpeg", label: "MP3, up to 15 MB" },
 };
+
+// The file buyers get when a post is for sale. The server checks this too.
+const SALE_FILE = { extensions: ["mp3", "wav", "zip"], maxMB: 100, accept: ".mp3,.wav,.zip,audio/mpeg,audio/wav,application/zip" };
 
 function formatSize(bytes) {
   return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
@@ -42,7 +46,13 @@ function CreatePost() {
   const [description, setDescription] = useState("");
   const [tags, setTags] = useState([]);
   const [features, setFeatures] = useState([]);
-  const [freeDownload, setFreeDownload] = useState(false);
+  // "none" | "free" | "sell"
+  const [downloadMode, setDownloadMode] = useState("none");
+  const freeDownload = downloadMode === "free";
+  const selling = downloadMode === "sell";
+  const [price, setPrice] = useState("");
+  const [saleFile, setSaleFile] = useState(null);
+  const [seller, setSeller] = useState(null); // payout setup; null while loading or unavailable
   const [file, setFile] = useState(null);
   const [dragging, setDragging] = useState(false);
   const [errors, setErrors] = useState({});
@@ -51,6 +61,8 @@ function CreatePost() {
   const [submitError, setSubmitError] = useState(null);
 
   const fileInputRef = useRef(null);
+  const saleFileInputRef = useRef(null);
+  const saleRef = useRef(null);
   const titleRef = useRef(null);
   const trackRef = useRef(null);
   const tagsRef = useRef(null);
@@ -58,7 +70,30 @@ function CreatePost() {
 
   useEffect(() => {
     getCurrentUser().then(setCurrentUser);
+    getSellerStatus().then(setSeller).catch(() => setSeller(null));
   }, []);
+
+  const minPrice = (seller?.minPriceCents ?? 300) / 100;
+  const maxPrice = (seller?.maxPriceCents ?? 50000) / 100;
+  const feePercent = seller?.platformFeePercent ?? 15;
+  const priceCents = Math.round(Number(price) * 100);
+  const priceValid = price !== "" && Number.isFinite(Number(price)) && priceCents >= minPrice * 100 && priceCents <= maxPrice * 100;
+  const yourShare = priceValid ? priceCents - Math.round((priceCents * feePercent) / 100) : 0;
+
+  const chooseSaleFile = (picked) => {
+    if (!picked) return;
+    const extension = picked.name.includes(".") ? picked.name.split(".").pop().toLowerCase() : "";
+    if (!SALE_FILE.extensions.includes(extension)) {
+      setErrors((prev) => ({ ...prev, sale: "The download must be an MP3, WAV or ZIP file." }));
+      return;
+    }
+    if (picked.size > SALE_FILE.maxMB * 1024 * 1024) {
+      setErrors((prev) => ({ ...prev, sale: `That file is ${formatSize(picked.size)}. Downloads can be up to ${SALE_FILE.maxMB} MB.` }));
+      return;
+    }
+    setSaleFile(picked);
+    clearError("sale");
+  };
 
   const rules = UPLOAD_RULES[currentUser?.role] || UPLOAD_RULES.USER;
   const isPlus = currentUser?.role === "USERPLUS";
@@ -114,6 +149,9 @@ function CreatePost() {
   if (!file) missing.push("Add your track");
   if (!title.trim()) missing.push("Give it a title");
   if (tags.length === 0) missing.push("Pick at least one tag");
+  if (selling && !seller?.ready) missing.push("Set up payouts to sell");
+  else if (selling && !priceValid) missing.push("Set a price");
+  else if (selling && !saleFile) missing.push("Add the file buyers get");
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -123,10 +161,16 @@ function CreatePost() {
     if (!file) nextErrors.file = "Add an audio file to post.";
     if (!title.trim()) nextErrors.title = "Give your track a title.";
     if (tags.length === 0) nextErrors.tags = "Pick at least one tag so people can find it.";
+    if (selling) {
+      if (!seller?.ready) nextErrors.sale = "Set up payouts before selling, or choose another download option.";
+      else if (!priceValid) nextErrors.sale = `Set a price between ${formatCents(minPrice * 100)} and ${formatCents(maxPrice * 100)}.`;
+      else if (!saleFile) nextErrors.sale = "Add the file buyers will download.";
+    }
     setErrors(nextErrors);
     if (nextErrors.file) { trackRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
     if (nextErrors.title) { titleRef.current?.focus(); return; }
     if (nextErrors.tags) { tagsRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
+    if (nextErrors.sale) { saleRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
 
     const formData = new FormData();
     formData.append("post", JSON.stringify({
@@ -136,8 +180,10 @@ function CreatePost() {
       genre: tags,
       music: "",
       freeDownload,
+      price: selling ? priceCents / 100 : 0,
     }));
     formData.append("file", file);
+    if (selling) formData.append("download", saleFile);
 
     setSubmitting(true);
     setSubmitError(null);
@@ -152,7 +198,8 @@ function CreatePost() {
       window.location.href = data?.id ? `/post/${data.id}` : "/feed";
     } catch (err) {
       console.error("Upload failed:", err);
-      const message = typeof err.response?.data === "string" && err.response.data.length < 200 ? err.response.data : null;
+      const data = err.response?.data;
+      const message = data?.error || (typeof data === "string" && data.length < 200 ? data : null);
       setSubmitError(message || (err.response ? "The upload failed. Try again." : "Couldn't reach the server. Check your connection and try again."));
       setSubmitting(false);
     }
@@ -317,17 +364,106 @@ function CreatePost() {
                 )}
               </section>
 
-              {/* Downloads */}
-              <section className="fm-card fm-create__section" aria-labelledby="fm-create-downloads">
+              {/* Downloads and selling */}
+              <section className="fm-card fm-create__section" aria-labelledby="fm-create-downloads" ref={saleRef}>
                 <h2 id="fm-create-downloads" className="fm-create__section-title"><span>4</span>Downloads</h2>
-                <label className="fm-create__switch">
-                  <input type="checkbox" role="switch" checked={freeDownload} onChange={(e) => setFreeDownload(e.target.checked)} />
-                  <span className="fm-create__switch-track" aria-hidden="true" />
-                  <span className="fm-create__switch-text">
-                    <span className="fm-create__switch-title">Free download</span>
-                    <span className="fm-create__muted">Let anyone download this track from the player.</span>
-                  </span>
-                </label>
+                <div className="fm-create__options" role="radiogroup" aria-label="Who can download this track">
+                  {[
+                    { value: "none", title: "Stream only", text: "People can play it, but not download it." },
+                    { value: "free", title: "Free download", text: "Anyone can download this track from the player." },
+                    { value: "sell", title: "Sell it", text: "People buy a download. You set the price." },
+                  ].map((option) => (
+                    <label key={option.value} className={`fm-create__option${downloadMode === option.value ? " is-selected" : ""}`}>
+                      <input
+                        type="radio"
+                        name="fm-create-download"
+                        value={option.value}
+                        checked={downloadMode === option.value}
+                        onChange={() => { setDownloadMode(option.value); clearError("sale"); }}
+                      />
+                      <span className="fm-create__switch-text">
+                        <span className="fm-create__switch-title">{option.title}</span>
+                        <span className="fm-create__muted">{option.text}</span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+
+                {selling && !seller?.ready && (
+                  <div className="fm-create__note fm-create__sale-setup">
+                    <Icon name="wallet" size={18} />
+                    <span>
+                      {seller?.connected
+                        ? "Finish setting up payouts with Stripe to start selling. "
+                        : "To sell, connect a payout account first. Stripe handles payments, payouts and tax forms. "}
+                      <a href="/selling" target="_blank" rel="noopener">{seller?.connected ? "Finish setup" : "Set up payouts"}</a>
+                      {" "}(opens in a new tab, so you don&apos;t lose this post), then{" "}
+                      <button type="button" className="fm-link-btn" onClick={() => getSellerStatus().then(setSeller).catch(() => {})}>check again</button>.
+                    </span>
+                  </div>
+                )}
+
+                {selling && seller?.ready && (
+                  <div className="fm-create__sale">
+                    <div className="fm-field">
+                      <label className="fm-field__label" htmlFor="fm-create-price">Price (USD)</label>
+                      <div className="fm-create__price">
+                        <span aria-hidden="true">$</span>
+                        <input
+                          id="fm-create-price"
+                          className={`fm-input${errors.sale && !priceValid ? " has-error" : ""}`}
+                          type="number"
+                          inputMode="decimal"
+                          min={minPrice}
+                          max={maxPrice}
+                          step="0.01"
+                          placeholder={minPrice.toFixed(2)}
+                          value={price}
+                          onChange={(e) => { setPrice(e.target.value); clearError("sale"); }}
+                        />
+                      </div>
+                      <span className="fm-field__hint">
+                        {priceValid
+                          ? `You get ${formatCents(yourShare)} per sale (${100 - feePercent}%). Buyers also pay a small service fee that covers card processing.`
+                          : `Between ${formatCents(minPrice * 100)} and ${formatCents(maxPrice * 100)}. You get ${100 - feePercent}% of the price.`}
+                      </span>
+                    </div>
+
+                    <div className="fm-field">
+                      <span className="fm-field__label">What buyers download</span>
+                      <input
+                        ref={saleFileInputRef}
+                        type="file"
+                        accept={SALE_FILE.accept}
+                        hidden
+                        onChange={(e) => { chooseSaleFile(e.target.files?.[0]); e.target.value = ""; }}
+                      />
+                      {saleFile ? (
+                        <div className="fm-create__file">
+                          <span className="fm-create__file-icon"><Icon name="file" /></span>
+                          <span className="fm-create__file-meta">
+                            <span className="fm-create__file-name">{saleFile.name}</span>
+                            <span className="fm-create__muted">{formatSize(saleFile.size)}</span>
+                          </span>
+                          <button type="button" className="fm-btn fm-btn--secondary" onClick={() => saleFileInputRef.current?.click()} disabled={submitting}>Replace</button>
+                          <button type="button" className="fm-icon-btn" onClick={() => setSaleFile(null)} disabled={submitting} aria-label="Remove download file">
+                            <Icon name="close" />
+                          </button>
+                        </div>
+                      ) : (
+                        <button type="button" className="fm-btn fm-btn--secondary fm-create__sale-pick" onClick={() => saleFileInputRef.current?.click()}>
+                          <Icon name="file" size={18} />
+                          Choose file (MP3, WAV or ZIP, up to {SALE_FILE.maxMB} MB)
+                        </button>
+                      )}
+                      <p className="fm-create__note">
+                        <Icon name="info" size={18} />
+                        <span>Your track above is the public preview everyone can play, so tag it or use a shorter cut if you like. Only buyers get this file, e.g. the untagged WAV or stems in a ZIP.</span>
+                      </p>
+                    </div>
+                  </div>
+                )}
+                {errors.sale && <p className="fm-field__error" role="alert">{errors.sale}</p>}
               </section>
             </div>
 
@@ -338,6 +474,7 @@ function CreatePost() {
                 <article className="fm-card fm-create__preview" aria-label="How your post will look">
                   <div className="fm-create__preview-cover" style={bannerStyle(currentUser || {})}>
                     {freeDownload && <span className="fm-pill fm-pill--accent">Free download</span>}
+                    {selling && priceValid && <span className="fm-pill fm-pill--accent">{formatCents(priceCents)}</span>}
                   </div>
                   <div className="fm-create__preview-body">
                     <div className="fm-create__preview-by">

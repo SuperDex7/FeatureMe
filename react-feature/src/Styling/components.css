@@ -595,3 +595,24 @@ textarea.fm-input {
   align-items: center;
   justify-content: center;
 }
+
+/* A button that reads as an inline link */
+.fm-link-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fm-accent-text);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.fm-link-btn:hover {
+  color: var(--fm-accent-text-hover);
+}
+
+.fm-link-btn:focus-visible {
+  border-radius: 4px;
+  box-shadow: var(--fm-focus-ring);
+  outline: none;
+}

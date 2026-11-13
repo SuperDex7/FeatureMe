@@ -10,6 +10,7 @@ import { recordView } from "../utils/views";
 import { getCurrentUser } from "../services/AuthService";
 import { bannerStyle } from "../utils/banner";
 import "../Styling/FeedItem.css";
+import { formatCents } from "../services/SalesService";
 
 const DEFAULT_AVATAR = "/dpp.jpg";
 function formatRelativeTime(timestamp) {
@@ -54,7 +55,7 @@ function FeaturedArtists({ features, limit }) {
   );
 }
 
-function FeedItemModal({ open, onClose, id, author, description, time, title, features, genre, music, comments, likes, onAddComment, currentUser, totalViews = 0, totalComments = 0, totalDownloads = 0, totalLikes, freeDownload = false }) {
+function FeedItemModal({ open, onClose, id, author, description, time, title, features, genre, music, comments, likes, onAddComment, currentUser, totalViews = 0, totalComments = 0, totalDownloads = 0, totalLikes, freeDownload = false, price = 0 }) {
   const { userName, profilePic, role } = author ?? {};
   const [showAudioPlayer, setShowAudioPlayer] = useState(false);
   const [showComments, setShowComments] = useState(false);
@@ -129,6 +130,7 @@ function FeedItemModal({ open, onClose, id, author, description, time, title, fe
             <span className="fm-post__time">{new Date(time).toLocaleDateString()}</span>
             {role === "USERPLUS" && <PlusBadge size={18} />}
             {freeDownload && <span className="fm-pill fm-pill--accent">Free download</span>}
+            {price > 0 && <a href={`/post/${id}`} className="fm-pill fm-pill--accent">Buy · {formatCents(Math.round(price * 100))}</a>}
           </div>
         </div>
 
@@ -241,7 +243,7 @@ function FeedItemModal({ open, onClose, id, author, description, time, title, fe
   );
 }
 
-function FeedItem({ id, author, description, time, title, features, genre, music, comments = [], likes = [], totalViews = 0, totalComments = 0, totalDownloads = 0, totalLikes, freeDownload = false, currentUser: currentUserProp }) {
+function FeedItem({ id, author, description, time, title, features, genre, music, comments = [], likes = [], totalViews = 0, totalComments = 0, totalDownloads = 0, totalLikes, freeDownload = false, price = 0, currentUser: currentUserProp }) {
   const { userName, profilePic, role } = author ?? {};
   const [showAudioPlayer, setShowAudioPlayer] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
@@ -281,6 +283,7 @@ function FeedItem({ id, author, description, time, title, features, genre, music
           <div className="fm-post-card__badges">
             {role === "USERPLUS" && <PlusBadge size={24} className="fm-plus-badge--on-media" />}
             {freeDownload && <span className="fm-pill fm-pill--accent fm-pill--on-media">Free download</span>}
+            {price > 0 && <span className="fm-pill fm-pill--accent fm-pill--on-media">{formatCents(Math.round(price * 100))}</span>}
           </div>
           <span className="fm-post-card__time">{formatRelativeTime(time)}</span>
           {!showAudioPlayer && (
@@ -364,6 +367,7 @@ function FeedItem({ id, author, description, time, title, features, genre, music
         totalDownloads={totalDownloads}
         totalLikes={totalLikes}
         freeDownload={freeDownload}
+        price={price}
       />
     </>
   );
