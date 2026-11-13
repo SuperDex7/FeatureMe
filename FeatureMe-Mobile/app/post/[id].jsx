@@ -12,6 +12,8 @@ import {
   StyleSheet,
   RefreshControl,
   Share,
+  Platform,
+  Linking,
 } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -799,6 +801,27 @@ export default function PostScreen() {
                           <Text style={styles.downloadTrackBtnText}>Download Track</Text>
                         )}
                       </TouchableOpacity>
+                    </View>
+                  </View>
+                )}
+                {post.price > 0 && (
+                  <View style={styles.detailItem}>
+                    <View style={styles.detailIconContainer}>
+                      <Text style={styles.detailIcon}>🏷️</Text>
+                    </View>
+                    <View style={styles.detailContent}>
+                      <Text style={styles.detailLabel}>For sale</Text>
+                      <Text style={styles.detailValue}>${Number(post.price).toFixed(2)}</Text>
+                      {/* App Store rules don't allow pointing iPhone users to web checkout,
+                          so only Android links out. Buying happens on featureme.co. */}
+                      {Platform.OS === 'android' ? (
+                        <TouchableOpacity
+                          style={styles.downloadTrackBtn}
+                          onPress={() => Linking.openURL(`https://featureme.co/post/${post.id}`)}
+                        >
+                          <Text style={styles.downloadTrackBtnText}>Buy on featureme.co</Text>
+                        </TouchableOpacity>
+                      ) : null}
                     </View>
                   </View>
                 )}
