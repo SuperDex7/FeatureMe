@@ -32,6 +32,13 @@ public class StripeConnectGateway {
     public record Checkout(String id, String url) { }
 
     public String createExpressAccount(String email, String userId, String profileUrl) throws StripeException {
+        AccountCreateParams.BusinessProfile.Builder profile = AccountCreateParams.BusinessProfile.builder()
+            .setMcc("5815") // digital goods: music
+            .setProductDescription("Music sold on FeatureMe");
+        // Stripe rejects URLs it can't reach (e.g. localhost while testing); the description covers it then
+        if (isPublicUrl(profileUrl)) {
+            profile.setUrl(profileUrl);
+        }
         AccountCreateParams params = AccountCreateParams.builder()
             .setType(AccountCreateParams.Type.EXPRESS)
             .setCountry("US")
@@ -39,14 +46,16 @@ public class StripeConnectGateway {
             .setCapabilities(AccountCreateParams.Capabilities.builder()
                 .setTransfers(AccountCreateParams.Capabilities.Transfers.builder().setRequested(true).build())
                 .build())
-            .setBusinessProfile(AccountCreateParams.BusinessProfile.builder()
-                .setUrl(profileUrl)
-                .setMcc("5815") // digital goods: music
-                .setProductDescription("Music sold on FeatureMe")
-                .build())
+            .setBusinessProfile(profile.build())
             .putMetadata("featuremeUserId", userId)
             .build();
         return Account.create(params).getId();
+    }
+
+    static boolean isPublicUrl(String url) {
+        if (url == null || !url.startsWith("https://")) return false;
+        String host = java.net.URI.create(url).getHost();
+        return host != null && !host.equals("localhost") && !host.startsWith("127.") && host.contains(".");
     }
 
     public String onboardingLink(String accountId, String refreshUrl, String returnUrl) throws StripeException {
