@@ -16,6 +16,7 @@ import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 
+import Feat.FeatureMe.Entity.LicenseText;
 import Feat.FeatureMe.Entity.PostPurchase;
 
 /**
@@ -33,9 +34,13 @@ public final class LicensePdf {
     private LicensePdf() { }
 
     public static byte[] render(PostPurchase p) throws IOException {
-        LicenseTier tier = LicenseTier.parse(p.getTier());
-        if (tier == null) tier = LicenseTier.BASIC;
         String producer = p.getSellerUserName();
+        // The wording saved when it was bought; only very early purchases fall back to today's template
+        LicenseText license = p.getLicense();
+        if (license == null) {
+            LicenseTier tier = LicenseTier.parse(p.getTier());
+            license = (tier == null ? LicenseTier.BASIC : tier).text(producer);
+        }
         String licensee = p.getBuyerName() != null && !p.getBuyerName().isBlank()
             ? p.getBuyerName() + " (@" + p.getBuyerUserName() + " on FeatureMe)"
             : "@" + p.getBuyerUserName() + " on FeatureMe";
@@ -46,13 +51,13 @@ public final class LicensePdf {
 
         try (PDDocument doc = new PDDocument()) {
             Writer w = new Writer(doc);
-            w.text(Standard14Fonts.FontName.HELVETICA_BOLD, 20, (tier.exclusive() ? "Exclusive" : "Non-exclusive")
+            w.text(Standard14Fonts.FontName.HELVETICA_BOLD, 20, (license.isExclusive() ? "Exclusive" : "Non-exclusive")
                 + " licence agreement", 8);
             w.text(Standard14Fonts.FontName.HELVETICA, 10, "Licence " + p.getId()
                 + (p.getCreatedAt() == null ? "" : " · " + DATE.format(p.getCreatedAt())), 18);
 
             w.field("Beat", "\"" + p.getPostTitle() + "\" by " + producer);
-            w.field("Licence", tier.displayName());
+            w.field("Licence", license.getName());
             w.field("Producer (licensor)", producer + " on FeatureMe");
             w.field("Artist (licensee)", licensee);
             w.field("Price paid", dollars(p.getPriceCents()) + " (plus " + dollars(p.getServiceFeeCents())
@@ -60,20 +65,14 @@ public final class LicensePdf {
             w.field("Files", String.join(", ", files));
             w.gap(10);
 
-            w.paragraph("The producer grants the licensee " + (tier.exclusive() ? "an exclusive" : "a non-exclusive")
-                + " licence to use the beat to make and release new music, on these terms:");
-            for (String term : tier.terms()) w.bullet(term);
-            for (String term : LicenseTier.COMMON_TERMS) w.bullet(term.replace("<producer>", producer));
-            if (!tier.exclusive()) {
-                w.bullet("The producer may keep licensing the beat to others, and may sell exclusive rights "
-                    + "later; this licence stays valid if they do");
-            }
-            w.bullet("This licence is for the licensee only and can't be transferred or resold");
-            w.bullet("It ends if the payment is refunded or reversed");
+            w.paragraph(license.getIntro());
+            for (String term : license.getTerms()) w.bullet(term);
             w.gap(10);
-            w.paragraph("The producer confirms they made the beat, or have the rights to license it, and that it "
-                + "contains no uncleared samples. Bought through FeatureMe (featureme.co), which runs the "
-                + "marketplace and payment but isn't a party to this licence.");
+            w.paragraph(license.getClosing());
+            if (license.getVersion() != null) {
+                w.gap(6);
+                w.text(Standard14Fonts.FontName.HELVETICA, 9, license.getVersion(), 0);
+            }
             w.close();
 
             ByteArrayOutputStream out = new ByteArrayOutputStream();

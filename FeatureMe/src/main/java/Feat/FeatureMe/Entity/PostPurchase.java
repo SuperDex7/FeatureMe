@@ -31,6 +31,8 @@ public class PostPurchase {
     private String postTitle;
     /** LicenseTier name */
     private String tier;
+    /** The licence wording as it was when bought (printed on the PDF) */
+    private LicenseText license;
     // Private S3 files this licence delivers (null when not included)
     private String mp3Key;
     private String mp3FileName;
@@ -68,6 +70,8 @@ public class PostPurchase {
     public void setPostId(String postId) { this.postId = postId; }
     public String getPostTitle() { return postTitle; }
     public void setPostTitle(String postTitle) { this.postTitle = postTitle; }
+    public LicenseText getLicense() { return license; }
+    public void setLicense(LicenseText license) { this.license = license; }
     public String getTier() { return tier; }
     public void setTier(String tier) { this.tier = tier; }
     public String getMp3Key() { return mp3Key; }

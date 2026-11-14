@@ -52,12 +52,15 @@ public class PostPurchaseService {
     public boolean recordPaid(String checkoutSessionId, String paymentIntentId, Map<String, String> metadata,
             String buyerName, Instant now) {
         Query query = new Query(Criteria.where("checkoutSessionId").is(checkoutSessionId));
+        LicenseTier licensed = LicenseTier.parse(metadata.get("tier"));
         Update update = new Update()
             .setOnInsert("checkoutSessionId", checkoutSessionId)
             .setOnInsert("paymentIntentId", paymentIntentId)
             .setOnInsert("postId", metadata.get("postId"))
             .setOnInsert("postTitle", metadata.get("postTitle"))
             .setOnInsert("tier", metadata.get("tier"))
+            // A copy of the wording, so later template changes don't rewrite this buyer's licence
+            .setOnInsert("license", licensed == null ? null : licensed.text(metadata.get("sellerUserName")))
             .setOnInsert("mp3Key", metadata.get("mp3Key"))
             .setOnInsert("mp3FileName", metadata.get("mp3FileName"))
             .setOnInsert("wavKey", metadata.get("wavKey"))

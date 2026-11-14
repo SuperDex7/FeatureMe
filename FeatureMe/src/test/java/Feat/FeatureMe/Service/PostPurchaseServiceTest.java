@@ -65,6 +65,12 @@ class PostPurchaseServiceTest {
             .containsEntry("sellerCents", 425L).containsEntry("paymentIntentId", "pi_1")
             .containsEntry("createdAt", Instant.EPOCH).containsEntry("tier", "PREMIUM")
             .containsEntry("wavKey", "private/downloads/a.wav").containsEntry("buyerName", "Jane Doe");
+        // The licence wording is saved with the purchase, producer filled in
+        Feat.FeatureMe.Entity.LicenseText license = (Feat.FeatureMe.Entity.LicenseText) onInsert.get("license");
+        assertThat(license.getName()).isEqualTo("Premium lease");
+        assertThat(license.getVersion()).isEqualTo(LicenseTier.TEMPLATE_VERSION);
+        assertThat(license.getTerms()).contains("Up to 500,000 streams")
+            .anyMatch(t -> t.contains("Prod. by seller"));
         assertThat(update.getValue().getUpdateObject().keySet()).containsExactly("$setOnInsert");
         verify(notifications).notify(eq("seller"), eq("p1"), eq("buyer"), contains("Premium lease"), any());
         // The sale is counted on the post

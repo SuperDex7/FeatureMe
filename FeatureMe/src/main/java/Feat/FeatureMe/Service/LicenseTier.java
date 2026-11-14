@@ -1,6 +1,9 @@
 package Feat.FeatureMe.Service;
 
+import java.util.ArrayList;
 import java.util.List;
+
+import Feat.FeatureMe.Entity.LicenseText;
 
 /**
  * The licences a creator can sell for a post, cheapest first. Each one says
@@ -48,6 +51,32 @@ public enum LicenseTier {
         "Credit the producer as \"Prod. by <producer>\" wherever credits appear",
         "Don't resell, share or give away the beat itself",
         "The producer keeps ownership of the beat and their songwriter and publishing share");
+
+    /**
+     * Printed on every licence. Change it whenever the wording below changes;
+     * purchases keep the text (and version) they were sold with.
+     */
+    public static final String TEMPLATE_VERSION = "FeatureMe standard licence v1 (November 2026)";
+
+    /** The full licence wording for this tier, with the producer's name filled in */
+    public LicenseText text(String producer) {
+        String who = producer == null || producer.isBlank() ? "the producer" : producer;
+        List<String> all = new ArrayList<>(terms);
+        for (String term : COMMON_TERMS) all.add(term.replace("<producer>", who));
+        if (!exclusive) {
+            all.add("The producer may keep licensing the beat to others, and may sell exclusive rights later; "
+                + "this licence stays valid if they do");
+        }
+        all.add("This licence is for the licensee only and can't be transferred or resold");
+        all.add("It ends if the payment is refunded or reversed");
+        return new LicenseText(TEMPLATE_VERSION, displayName, exclusive,
+            "The producer grants the licensee " + (exclusive ? "an exclusive" : "a non-exclusive")
+                + " licence to use the beat to make and release new music, on these terms:",
+            all,
+            "The producer confirms they made the beat, or have the rights to license it, and that it contains no "
+                + "uncleared samples. Bought through FeatureMe (featureme.co), which runs the marketplace and "
+                + "payment but isn't a party to this licence.");
+    }
 
     private final String displayName;
     private final List<SaleFile> files;
