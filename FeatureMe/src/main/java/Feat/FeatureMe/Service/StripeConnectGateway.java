@@ -9,9 +9,12 @@ import com.stripe.exception.StripeException;
 import com.stripe.model.Account;
 import com.stripe.model.AccountLink;
 import com.stripe.model.LoginLink;
+import com.stripe.model.Refund;
 import com.stripe.model.checkout.Session;
 import com.stripe.param.AccountCreateParams;
 import com.stripe.param.AccountLinkCreateParams;
+import com.stripe.param.AccountUpdateParams;
+import com.stripe.param.RefundCreateParams;
 import com.stripe.param.checkout.SessionCreateParams;
 
 /**
@@ -47,9 +50,42 @@ public class StripeConnectGateway {
                 .setTransfers(AccountCreateParams.Capabilities.Transfers.builder().setRequested(true).build())
                 .build())
             .setBusinessProfile(profile.build())
+            .setSettings(AccountCreateParams.Settings.builder()
+                .setPayouts(AccountCreateParams.Settings.Payouts.builder()
+                    .setSchedule(AccountCreateParams.Settings.Payouts.Schedule.builder()
+                        .setDelayDays(PAYOUT_DELAY_DAYS)
+                        .setInterval(AccountCreateParams.Settings.Payouts.Schedule.Interval.DAILY)
+                        .build())
+                    .build())
+                .build())
             .putMetadata("featuremeUserId", userId)
             .build();
         return Account.create(params).getId();
+    }
+
+    /**
+     * Creators' money waits this many days before it's paid out, so a refund
+     * for a scam or a bad file can still come out of the sale.
+     */
+    public static final long PAYOUT_DELAY_DAYS = 7;
+
+    /** Puts the payout hold on an account made before it existed */
+    public void ensurePayoutDelay(String accountId) throws StripeException {
+        Account account = Account.retrieve(accountId);
+        Long current = account.getSettings() == null || account.getSettings().getPayouts() == null
+            || account.getSettings().getPayouts().getSchedule() == null
+            ? null : account.getSettings().getPayouts().getSchedule().getDelayDays();
+        if (current != null && current >= PAYOUT_DELAY_DAYS) return;
+        account.update(AccountUpdateParams.builder()
+            .setSettings(AccountUpdateParams.Settings.builder()
+                .setPayouts(AccountUpdateParams.Settings.Payouts.builder()
+                    .setSchedule(AccountUpdateParams.Settings.Payouts.Schedule.builder()
+                        .setDelayDays(PAYOUT_DELAY_DAYS)
+                        .setInterval(AccountUpdateParams.Settings.Payouts.Schedule.Interval.DAILY)
+                        .build())
+                    .build())
+                .build())
+            .build());
     }
 
     static boolean isPublicUrl(String url) {
@@ -84,21 +120,24 @@ public class StripeConnectGateway {
             Boolean.TRUE.equals(account.getPayoutsEnabled()));
     }
 
+    /** How long a buyer has to pay; Stripe's minimum is 30 minutes */
+    public static final long CHECKOUT_LIFETIME_SECONDS = 31 * 60;
+
     /**
-     * Checkout for one post. The buyer sees two lines (the post and the service
-     * fee); the creator's share goes to their account and the rest stays with
-     * FeatureMe.
+     * Checkout for one licence of a post. The buyer sees two lines (the
+     * licence and the service fee); the creator's share goes to their account
+     * and the rest stays with FeatureMe.
      */
     public Checkout createPostCheckout(SalePricing.Quote quote, String sellerAccountId, String postTitle,
-            String sellerUserName, String buyerEmail, Map<String, String> metadata,
+            String licenseName, String sellerUserName, String buyerEmail, Map<String, String> metadata,
             String successUrl, String cancelUrl) throws StripeException {
         SessionCreateParams.PaymentIntentData.Builder payment = SessionCreateParams.PaymentIntentData.builder()
             .setApplicationFeeAmount(quote.applicationFeeCents())
             .setTransferData(SessionCreateParams.PaymentIntentData.TransferData.builder()
                 .setDestination(sellerAccountId).build())
-            .setDescription("FeatureMe: " + postTitle + " by " + sellerUserName);
+            .setDescription("FeatureMe: " + postTitle + " by " + sellerUserName + " (" + licenseName + ")");
         // The payment only carries ids; the full details stay on the session
-        for (String key : new String[] { "kind", "postId", "buyerId", "sellerId" }) {
+        for (String key : new String[] { "kind", "postId", "tier", "buyerId", "sellerId" }) {
             if (metadata.get(key) != null) payment.putMetadata(key, metadata.get(key));
         }
 
@@ -108,8 +147,9 @@ public class StripeConnectGateway {
             .setCancelUrl(cancelUrl)
             .setCustomerEmail(buyerEmail)
             .setClientReferenceId(metadata.get("buyerId"))
-            .setExpiresAt(Instant.now().plusSeconds(60 * 60).getEpochSecond())
-            .addLineItem(lineItem(quote.priceCents(), quote.currency(), postTitle, "By " + sellerUserName))
+            .setExpiresAt(Instant.now().plusSeconds(CHECKOUT_LIFETIME_SECONDS).getEpochSecond())
+            .addLineItem(lineItem(quote.priceCents(), quote.currency(), postTitle + " (" + licenseName + ")",
+                "By " + sellerUserName))
             .addLineItem(lineItem(quote.serviceFeeCents(), quote.currency(), "Service fee",
                 "Covers card processing"))
             .setPaymentIntentData(payment.build());
@@ -117,6 +157,27 @@ public class StripeConnectGateway {
 
         Session created = Session.create(session.build());
         return new Checkout(created.getId(), created.getUrl());
+    }
+
+    /** Ends an unpaid checkout early (a buyer backing out of an exclusive frees it for others) */
+    public void expireCheckout(String sessionId) throws StripeException {
+        Session session = Session.retrieve(sessionId);
+        if ("open".equals(session.getStatus())) {
+            session.expire();
+        }
+    }
+
+    /**
+     * Gives the buyer all their money back, taking the creator's share and
+     * FeatureMe's fee back too.
+     */
+    public void refundInFull(String paymentIntentId, String reason) throws StripeException {
+        Refund.create(RefundCreateParams.builder()
+            .setPaymentIntent(paymentIntentId)
+            .setReverseTransfer(true)
+            .setRefundApplicationFee(true)
+            .putMetadata("reason", reason)
+            .build());
     }
 
     private static SessionCreateParams.LineItem lineItem(long cents, String currency, String name, String description) {

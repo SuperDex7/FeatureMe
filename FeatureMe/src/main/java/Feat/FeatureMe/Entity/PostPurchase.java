@@ -10,8 +10,9 @@ import org.springframework.data.mongodb.core.mapping.Document;
  * payment succeeds (keyed by the Checkout Session, so a repeated webhook can't
  * record it twice) and only changed afterwards by refunds and disputes.
  *
- * The title and download file are copied in at purchase time, so buyers keep
- * their download even if the post is later deleted.
+ * The title, licence and files are copied in at purchase time, so buyers keep
+ * their files (and the terms they bought) even if the post later changes or is
+ * deleted.
  */
 @Document(collection = "post_purchases")
 public class PostPurchase {
@@ -28,11 +29,20 @@ public class PostPurchase {
 
     private String postId;
     private String postTitle;
-    private String downloadKey;
-    private String downloadFileName;
+    /** LicenseTier name */
+    private String tier;
+    // Private S3 files this licence delivers (null when not included)
+    private String mp3Key;
+    private String mp3FileName;
+    private String wavKey;
+    private String wavFileName;
+    private String stemsKey;
+    private String stemsFileName;
 
     private String buyerId;
     private String buyerUserName;
+    /** The name the buyer paid with, for the licence */
+    private String buyerName;
     private String sellerId;
     private String sellerUserName;
     private String sellerAccountId;
@@ -58,10 +68,22 @@ public class PostPurchase {
     public void setPostId(String postId) { this.postId = postId; }
     public String getPostTitle() { return postTitle; }
     public void setPostTitle(String postTitle) { this.postTitle = postTitle; }
-    public String getDownloadKey() { return downloadKey; }
-    public void setDownloadKey(String downloadKey) { this.downloadKey = downloadKey; }
-    public String getDownloadFileName() { return downloadFileName; }
-    public void setDownloadFileName(String downloadFileName) { this.downloadFileName = downloadFileName; }
+    public String getTier() { return tier; }
+    public void setTier(String tier) { this.tier = tier; }
+    public String getMp3Key() { return mp3Key; }
+    public void setMp3Key(String mp3Key) { this.mp3Key = mp3Key; }
+    public String getMp3FileName() { return mp3FileName; }
+    public void setMp3FileName(String mp3FileName) { this.mp3FileName = mp3FileName; }
+    public String getWavKey() { return wavKey; }
+    public void setWavKey(String wavKey) { this.wavKey = wavKey; }
+    public String getWavFileName() { return wavFileName; }
+    public void setWavFileName(String wavFileName) { this.wavFileName = wavFileName; }
+    public String getStemsKey() { return stemsKey; }
+    public void setStemsKey(String stemsKey) { this.stemsKey = stemsKey; }
+    public String getStemsFileName() { return stemsFileName; }
+    public void setStemsFileName(String stemsFileName) { this.stemsFileName = stemsFileName; }
+    public String getBuyerName() { return buyerName; }
+    public void setBuyerName(String buyerName) { this.buyerName = buyerName; }
     public String getBuyerId() { return buyerId; }
     public void setBuyerId(String buyerId) { this.buyerId = buyerId; }
     public String getBuyerUserName() { return buyerUserName; }

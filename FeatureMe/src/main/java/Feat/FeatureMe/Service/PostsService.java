@@ -106,7 +106,9 @@ public class PostsService {
                 p.getTotalViews(),
                 p.getTotalComments(),
                 p.getTotalDownloads(),
-                p.getTotalLikes()
+                p.getTotalLikes(),
+                p.getSalesCount(),
+                p.saleStatus()
             ));
         }
         return result;
@@ -189,11 +191,8 @@ public class PostsService {
 
         // Price and paid file only come from the server (PostsController checks
         // them); the price in the client's JSON is never used directly
-        post.setSalePrice(posts.getPriceCents());
-        post.setDownloadKey(posts.getDownloadKey());
-        post.setDownloadFileName(posts.getDownloadFileName());
-        post.setDownloadSize(posts.getDownloadSize());
-        if (post.isForSale()) {
+        post.setSale(posts.getSale());
+        if (post.getSale() != null) {
             post.setFreeDownload(false);
         }
         

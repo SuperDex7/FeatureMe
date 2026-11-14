@@ -13,25 +13,35 @@ import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
 import java.nio.file.Path;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import org.bson.Document;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockMultipartFile;
 
+import com.mongodb.client.result.UpdateResult;
 import com.stripe.exception.StripeException;
 
 import Feat.FeatureMe.Entity.PostPurchase;
 import Feat.FeatureMe.Entity.Posts;
+import Feat.FeatureMe.Entity.SaleListing;
 import Feat.FeatureMe.Entity.User;
 import Feat.FeatureMe.Repository.PostsRepository;
 
-@DisplayName("Selling posts")
+@DisplayName("Selling licences for posts")
 class SellingServiceTest {
 
     private MongoTemplate mongo;
@@ -39,21 +49,27 @@ class SellingServiceTest {
     private StripeConnectGateway stripe;
     private PostPurchaseService purchases;
     private S3Service s3;
+    private AudioProcessor audio;
+    private NotificationService notifications;
     private SellingService selling;
 
     private User seller;
     private User buyer;
     private Posts post;
+    private final List<String> uploadedKeys = new ArrayList<>();
 
     @BeforeEach
-    void setUp() throws StripeException {
+    void setUp() throws Exception {
         mongo = mock(MongoTemplate.class);
         postsRepository = mock(PostsRepository.class);
         stripe = mock(StripeConnectGateway.class);
         purchases = mock(PostPurchaseService.class);
         s3 = mock(S3Service.class);
-        SalePricing pricing = new SalePricing(15, 300, 50000, new BigDecimal("4.4"), 30);
-        selling = new SellingService(mongo, postsRepository, stripe, pricing, purchases, s3, "https://featureme.test/");
+        audio = mock(AudioProcessor.class);
+        notifications = mock(NotificationService.class);
+        SalePricing pricing = new SalePricing(15, 300, 500000, new BigDecimal("4.4"), 30);
+        selling = new SellingService(mongo, postsRepository, stripe, pricing, purchases, s3, audio, notifications,
+            "https://featureme.test/");
 
         seller = user("s1", "seller");
         seller.setStripeConnectAccountId("acct_1");
@@ -65,15 +81,38 @@ class SellingServiceTest {
         post.setTitle("Night Drive");
         post.setAuthor(seller);
         post.setStatus("PUBLISHED");
-        post.setSalePrice(500);
-        post.setDownloadKey("private/downloads/abc.wav");
-        post.setDownloadFileName("Night Drive.wav");
+        post.setSale(listing(Map.of("BASIC", 2500L, "PREMIUM", 5000L, "EXCLUSIVE", 50000L), true, false));
         when(postsRepository.findById("p1")).thenReturn(Optional.of(post));
-        when(purchases.paidPurchase(anyString(), anyString())).thenReturn(Optional.empty());
+        when(purchases.ownedTiers(anyString(), anyString())).thenReturn(EnumSet.noneOf(LicenseTier.class));
+        when(purchases.paidPurchases(anyString(), anyString())).thenReturn(List.of());
         when(purchases.salesOf(anyString())).thenReturn(new PostPurchaseService.SalesSummary(0, 0));
-        when(stripe.createPostCheckout(any(), anyString(), anyString(), anyString(), any(), any(), anyString(), anyString()))
-            .thenReturn(new StripeConnectGateway.Checkout("cs_1", "https://checkout.stripe.test/cs_1"));
+        when(stripe.createPostCheckout(any(), anyString(), anyString(), anyString(), anyString(), any(), any(),
+            anyString(), anyString())).thenReturn(new StripeConnectGateway.Checkout("cs_1", "https://checkout.stripe.test/cs_1"));
         when(s3.privateDownloadUrl(anyString(), any(), any())).thenAnswer(i -> "https://signed/" + i.getArgument(0));
+        org.mockito.Mockito.doAnswer(i -> { uploadedKeys.add(i.getArgument(0)); return null; })
+            .when(s3).uploadPrivateFile(anyString(), any(), anyLong());
+        when(audio.probe(any())).thenReturn(new AudioProcessor.AudioInfo("pcm_s16le", 180));
+        when(mongo.updateFirst(any(Query.class), any(Update.class), eq(Posts.class))).thenReturn(updated(1));
+    }
+
+    private static UpdateResult updated(long n) {
+        return UpdateResult.acknowledged(n, n, null);
+    }
+
+    private static SaleListing listing(Map<String, Long> prices, boolean wav, boolean stems) {
+        SaleListing l = new SaleListing();
+        l.setPrices(new LinkedHashMap<>(prices));
+        l.setMp3Key("private/downloads/a.mp3");
+        l.setMp3FileName("Night Drive.mp3");
+        if (wav) {
+            l.setWavKey("private/downloads/a.wav");
+            l.setWavFileName("Night Drive.wav");
+        }
+        if (stems) {
+            l.setStemsKey("private/downloads/a.zip");
+            l.setStemsFileName("Night Drive (stems).zip");
+        }
+        return l;
     }
 
     private static User user(String id, String name) {
@@ -84,167 +123,398 @@ class SellingServiceTest {
         return u;
     }
 
-    private static MockMultipartFile file(String name) {
-        return new MockMultipartFile("download", name, "audio/wav", new byte[] { 1, 2, 3 });
+    private static MockMultipartFile wav() {
+        return new MockMultipartFile("file", "master.wav", "audio/wav", new byte[] { 1, 2, 3 });
+    }
+
+    private static MockMultipartFile mp3() {
+        return new MockMultipartFile("file", "beat.mp3", "audio/mpeg", new byte[] { 1, 2, 3 });
+    }
+
+    private static MockMultipartFile zip() {
+        return new MockMultipartFile("stems", "stems.zip", "application/zip", new byte[] { 'P', 'K', 3, 4, 0 });
+    }
+
+    private static SellingService.ListingRequest prices(Object... tierAndDollars) {
+        Map<String, Double> map = new LinkedHashMap<>();
+        for (int i = 0; i < tierAndDollars.length; i += 2) {
+            map.put((String) tierAndDollars[i], ((Number) tierAndDollars[i + 1]).doubleValue());
+        }
+        return new SellingService.ListingRequest(map, "FULL");
     }
 
     private static HttpStatus statusOf(Throwable e) {
         return ((SaleException) e).status();
     }
 
+    private Posts newPost() {
+        Posts p = new Posts();
+        p.setTitle("Night Drive");
+        return p;
+    }
+
     // ---- listing ----
 
     @Test
-    @DisplayName("a free post stays free and uploads nothing extra")
-    void freePost() {
-        Posts p = new Posts();
+    @DisplayName("one WAV upload makes the buyers' MP3 and the preview, and every paid file is private")
+    void listingFromWav() throws Exception {
+        Posts p = newPost();
         p.setFreeDownload(true);
-        selling.prepareListing(p, 0, file("x.wav"), user("u", "u"));
-        assertThat(p.getPriceCents()).isZero();
-        assertThat(p.getDownloadKey()).isNull();
-        assertThat(p.isFreeDownload()).isTrue();
-        verify(s3, never()).uploadPrivateFile(anyString(), any(Path.class), anyLong());
-    }
+        SellingService.PreparedListing prepared = selling.prepareListing(p,
+            prices("BASIC", 25, "PREMIUM", 50, "STEMS", 100, "EXCLUSIVE", 500), wav(), zip(), seller);
 
-    @Test
-    @DisplayName("a paid post uploads the download privately and turns off free download")
-    void paidPost() {
-        Posts p = new Posts();
-        p.setFreeDownload(true);
-        selling.prepareListing(p, 4.99, file("My Beat.WAV"), seller);
-        assertThat(p.getPriceCents()).isEqualTo(499);
-        assertThat(p.getPrice()).isEqualTo(4.99);
-        assertThat(p.getDownloadKey()).startsWith("private/downloads/").endsWith(".wav");
-        assertThat(p.getDownloadFileName()).isEqualTo("My Beat.WAV");
+        SaleListing l = p.getSale();
+        assertThat(l.getPrices()).containsExactly(Map.entry("BASIC", 2500L), Map.entry("PREMIUM", 5000L),
+            Map.entry("STEMS", 10000L), Map.entry("EXCLUSIVE", 50000L));
+        assertThat(uploadedKeys).hasSize(3).allMatch(k -> k.startsWith(S3Service.PRIVATE_PREFIX));
+        assertThat(l.getMp3Key()).endsWith(".mp3");
+        assertThat(l.getWavKey()).endsWith(".wav");
+        assertThat(l.getStemsKey()).endsWith(".zip");
+        assertThat(l.getMp3FileName()).isEqualTo("Night Drive.mp3");
+        assertThat(p.getPrice()).isEqualTo(25.0);
         assertThat(p.isFreeDownload()).isFalse();
-        verify(s3).uploadPrivateFile(eq(p.getDownloadKey()), any(Path.class), eq(3L));
+        assertThat(p.saleStatus()).isEqualTo("FOR_SALE");
+        // 320k MP3 for buyers, 128k full-length preview for everyone
+        verify(audio).toMp3(any(), any(), eq(SellingService.MP3_KBPS), eq(0));
+        verify(audio).toMp3(any(), eq(prepared.preview()), eq(SellingService.PREVIEW_KBPS), eq(0));
+        prepared.preview().toFile().delete();
     }
 
     @Test
-    @DisplayName("selling needs payouts set up, a file, an allowed type and an allowed price")
-    void listingRules() {
-        assertThatThrownBy(() -> selling.prepareListing(new Posts(), 5, file("a.wav"), user("u", "u")))
-            .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.CONFLICT))
-            .hasMessageContaining("Set up payouts");
-        assertThatThrownBy(() -> selling.prepareListing(new Posts(), 5, null, seller))
-            .hasMessageContaining("Add the file");
-        assertThatThrownBy(() -> selling.prepareListing(new Posts(), 5, file("a.exe"), seller))
-            .hasMessageContaining("MP3, WAV or ZIP");
-        assertThatThrownBy(() -> selling.prepareListing(new Posts(), 2, file("a.wav"), seller))
+    @DisplayName("the preview can be a 60-second clip")
+    void clipPreview() throws Exception {
+        Posts p = newPost();
+        SellingService.ListingRequest request = new SellingService.ListingRequest(Map.of("BASIC", 25.0), "CLIP");
+        Path preview = selling.prepareListing(p, request, wav(), null, seller).preview();
+        verify(audio).toMp3(any(), eq(preview), eq(SellingService.PREVIEW_KBPS), eq(AudioProcessor.CLIP_SECONDS));
+        assertThat(p.getSale().getPreviewMode()).isEqualTo(SaleListing.PREVIEW_CLIP);
+        preview.toFile().delete();
+    }
+
+    @Test
+    @DisplayName("an MP3 upload can sell the Basic lease and exclusive, and is delivered as uploaded")
+    void listingFromMp3() throws Exception {
+        when(audio.probe(any())).thenReturn(new AudioProcessor.AudioInfo("mp3", 180));
+        Posts p = newPost();
+        Path preview = selling.prepareListing(p, prices("BASIC", 25, "EXCLUSIVE", 300), mp3(), null, seller).preview();
+        assertThat(uploadedKeys).hasSize(1);
+        assertThat(p.getSale().getWavKey()).isNull();
+        verify(audio, never()).toMp3(any(), any(), eq(SellingService.MP3_KBPS), anyInt());
+        preview.toFile().delete();
+
+        assertThatThrownBy(() -> selling.prepareListing(newPost(), prices("PREMIUM", 50), mp3(), null, seller))
+            .isInstanceOf(SaleException.class).hasMessageContaining("upload the song as a WAV");
+    }
+
+    private static int anyInt() {
+        return org.mockito.ArgumentMatchers.anyInt();
+    }
+
+    @Test
+    @DisplayName("listings need a licence, valid prices, payouts set up and the right files")
+    void listingChecks() throws Exception {
+        assertThatThrownBy(() -> selling.prepareListing(newPost(), prices(), wav(), null, seller))
+            .hasMessageContaining("at least one licence");
+        assertThatThrownBy(() -> selling.prepareListing(newPost(), prices("BASIC", 2), wav(), null, seller))
             .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.BAD_REQUEST))
-            .hasMessageContaining("$3.00");
-        verify(s3, never()).uploadPrivateFile(anyString(), any(Path.class), anyLong());
+            .hasMessageContaining("Basic lease");
+        assertThatThrownBy(() -> selling.prepareListing(newPost(), prices("STEMS", 100), wav(), null, seller))
+            .hasMessageContaining("stems ZIP");
+        MockMultipartFile fakeZip = new MockMultipartFile("stems", "stems.zip", "application/zip", new byte[] { 1, 2, 3, 4 });
+        assertThatThrownBy(() -> selling.prepareListing(newPost(), prices("STEMS", 100), wav(), fakeZip, seller))
+            .hasMessageContaining("isn't a valid ZIP");
+        MockMultipartFile flac = new MockMultipartFile("file", "a.flac", "audio/flac", new byte[] { 1 });
+        assertThatThrownBy(() -> selling.prepareListing(newPost(), prices("BASIC", 25), flac, null, seller))
+            .hasMessageContaining("WAV or MP3");
+        assertThatThrownBy(() -> selling.prepareListing(newPost(), prices("BASIC", 25), null, null, seller))
+            .hasMessageContaining("Add the song");
+
+        User noPayouts = user("x", "x");
+        assertThatThrownBy(() -> selling.prepareListing(newPost(), prices("BASIC", 25), wav(), null, noPayouts))
+            .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.CONFLICT));
+        verify(s3, never()).uploadPrivateFile(anyString(), any(), anyLong());
     }
 
     @Test
-    @DisplayName("a creator whose Stripe sign-up isn't finished can't sell yet")
-    void unfinishedPayouts() throws StripeException {
-        User pending = user("s2", "pending");
-        pending.setStripeConnectAccountId("acct_2");
-        when(stripe.accountState("acct_2")).thenReturn(new StripeConnectGateway.AccountState(false, true, false));
-        assertThatThrownBy(() -> selling.prepareListing(new Posts(), 5, file("a.wav"), pending))
-            .hasMessageContaining("Finish setting up payouts");
+    @DisplayName("files that aren't real audio, or a missing ffmpeg, are reported plainly")
+    void badAudio() throws Exception {
+        when(audio.probe(any())).thenReturn(new AudioProcessor.AudioInfo("mp3", 180));
+        assertThatThrownBy(() -> selling.prepareListing(newPost(), prices("BASIC", 25), wav(), null, seller))
+            .hasMessageContaining("isn't standard uncompressed audio");
+        when(audio.probe(any())).thenThrow(new AudioProcessor.AudioException("That file doesn't look like audio."));
+        assertThatThrownBy(() -> selling.prepareListing(newPost(), prices("BASIC", 25), wav(), null, seller))
+            .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.BAD_REQUEST))
+            .hasMessage("That file doesn't look like audio.");
+        verify(s3, never()).uploadPrivateFile(anyString(), any(), anyLong());
     }
 
     @Test
-    @DisplayName("file names are cleaned of paths and odd characters")
-    void cleanNames() {
-        assertThat(SellingService.cleanFileName("C:\\Users\\me\\beat.wav")).isEqualTo("beat.wav");
-        assertThat(SellingService.cleanFileName("../../etc/x\"y\r\n.mp3")).isEqualTo("xy.mp3");
-        assertThat(SellingService.cleanFileName(null)).isEqualTo("download");
-    }
-
-    // ---- checkout ----
-
-    @Test
-    @DisplayName("checkout charges price + service fee and sends the creator's share to their account")
-    @SuppressWarnings("unchecked")
-    void checkout() throws StripeException {
-        String url = selling.checkout("p1", buyer);
-        assertThat(url).isEqualTo("https://checkout.stripe.test/cs_1");
-
-        ArgumentCaptor<SalePricing.Quote> quote = ArgumentCaptor.forClass(SalePricing.Quote.class);
-        ArgumentCaptor<Map<String, String>> meta = ArgumentCaptor.forClass(Map.class);
-        verify(stripe).createPostCheckout(quote.capture(), eq("acct_1"), eq("Night Drive"), eq("seller"),
-            eq("buyer@example.com"), meta.capture(),
-            eq("https://featureme.test/post/p1?purchase=success"), eq("https://featureme.test/post/p1?purchase=canceled"));
-        assertThat(quote.getValue().priceCents()).isEqualTo(500);
-        assertThat(quote.getValue().sellerCents()).isEqualTo(425);
-        assertThat(meta.getValue())
-            .containsEntry("kind", "post_purchase")
-            .containsEntry("postId", "p1")
-            .containsEntry("buyerId", "b1")
-            .containsEntry("sellerId", "s1")
-            .containsEntry("priceCents", "500")
-            .containsEntry("sellerCents", "425")
-            .containsEntry("downloadKey", "private/downloads/abc.wav");
-    }
-
-    @Test
-    @DisplayName("can't buy your own post, a post you own, a free post, or from a creator who can't be paid")
-    void checkoutRules() {
-        assertThatThrownBy(() -> selling.checkout("p1", seller)).hasMessageContaining("your own post");
-
-        when(purchases.paidPurchase("b1", "p1")).thenReturn(Optional.of(new PostPurchase()));
-        assertThatThrownBy(() -> selling.checkout("p1", buyer)).hasMessageContaining("already own");
-        when(purchases.paidPurchase("b1", "p1")).thenReturn(Optional.empty());
-
-        seller.setSellerReady(false);
-        assertThatThrownBy(() -> selling.checkout("p1", buyer)).hasMessageContaining("can't take payments");
-        seller.setSellerReady(true);
-
-        post.setStatus("DRAFT");
-        assertThatThrownBy(() -> selling.checkout("p1", buyer)).hasMessageContaining("isn't for sale");
-        post.setStatus("PUBLISHED");
-
-        post.setSalePrice(0);
-        assertThatThrownBy(() -> selling.checkout("p1", buyer)).hasMessageContaining("isn't for sale");
-    }
-
-    // ---- downloads ----
-
-    @Test
-    @DisplayName("only buyers and the creator get a download link")
-    void downloadAccess() {
-        assertThatThrownBy(() -> selling.download("p1", buyer))
-            .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.FORBIDDEN));
-
-        assertThat(selling.download("p1", seller).url()).isEqualTo("https://signed/private/downloads/abc.wav");
-
-        PostPurchase bought = new PostPurchase();
-        bought.setDownloadKey("private/downloads/old.wav");
-        bought.setDownloadFileName("old.wav");
-        when(purchases.paidPurchase("b1", "p1")).thenReturn(Optional.of(bought));
-        SellingService.DownloadLink link = selling.download("p1", buyer);
-        assertThat(link.url()).isEqualTo("https://signed/private/downloads/abc.wav"); // the post's current file
-        assertThat(link.fileName()).isEqualTo("Night Drive.wav");
-    }
-
-    @Test
-    @DisplayName("buyers keep their download after the post is deleted")
-    void downloadAfterDelete() {
-        when(postsRepository.findById("p1")).thenReturn(Optional.empty());
-        PostPurchase bought = new PostPurchase();
-        bought.setDownloadKey("private/downloads/abc.wav");
-        bought.setDownloadFileName("Night Drive.wav");
-        when(purchases.paidPurchase("b1", "p1")).thenReturn(Optional.of(bought));
-        assertThat(selling.download("p1", buyer).url()).isEqualTo("https://signed/private/downloads/abc.wav");
-    }
-
-    @Test
-    @DisplayName("the post JSON from the client can't set the charged price or the private file")
+    @DisplayName("the client's post JSON can't set the listing, price or sales count")
     void clientCantSetSaleFields() throws Exception {
-        String json = "{\"title\":\"x\",\"price\":5,\"priceCents\":1,\"salePrice\":1,"
-            + "\"downloadKey\":\"private/downloads/someone-elses.wav\",\"downloadFileName\":\"a\",\"downloadSize\":9}";
+        String json = "{\"title\":\"x\",\"price\":5,\"salesCount\":90,"
+            + "\"sale\":{\"prices\":{\"BASIC\":1},\"mp3Key\":\"private/downloads/someone-elses.mp3\"}}";
         Posts parsed;
         try {
             parsed = new com.fasterxml.jackson.databind.ObjectMapper().readValue(json, Posts.class);
         } catch (com.fasterxml.jackson.databind.exc.UnrecognizedPropertyException e) {
             return; // rejected outright is fine too
         }
-        assertThat(parsed.getPriceCents()).isZero();
-        assertThat(parsed.getDownloadKey()).isNull();
-        assertThat(parsed.getDownloadSize()).isZero();
-        assertThat(parsed.getPrice()).isEqualTo(5.0); // only the requested price, which prepareListing checks
+        assertThat(parsed.getSale()).isNull();
+        assertThat(parsed.getSalesCount()).isZero();
+        assertThat(parsed.isForSale()).isFalse();
+    }
+
+    // ---- what's on sale ----
+
+    @Test
+    @DisplayName("the listing shows each licence's price, fee, files and terms")
+    void listingView() {
+        post.setSalesCount(12);
+        SellingService.ListingView view = selling.listing("p1", null);
+        assertThat(view.saleStatus()).isEqualTo("FOR_SALE");
+        assertThat(view.salesCount()).isEqualTo(12);
+        assertThat(view.tiers()).extracting(SellingService.TierOffer::tier).containsExactly("BASIC", "PREMIUM", "EXCLUSIVE");
+        SellingService.TierOffer basic = view.tiers().get(0);
+        assertThat(basic.priceCents()).isEqualTo(2500);
+        assertThat(basic.totalCents()).isGreaterThan(2500);
+        assertThat(basic.files()).containsExactly("MP3");
+        // No stems uploaded, so the exclusive delivers MP3 + WAV
+        assertThat(view.tiers().get(2).files()).containsExactly("MP3", "WAV");
+        assertThat(view.commonTerms()).isNotEmpty();
+    }
+
+    @Test
+    @DisplayName("after an exclusive sale the post is off sale and shows as sold")
+    void soldExclusively() {
+        post.getSale().setExclusiveBuyerId("someone");
+        SellingService.ListingView view = selling.listing("p1", null);
+        assertThat(view.saleStatus()).isEqualTo("SOLD_EXCLUSIVE");
+        assertThat(view.tiers()).isEmpty();
+        assertThatThrownBy(() -> selling.checkout("p1", "BASIC", buyer)).hasMessageContaining("sold exclusively");
+    }
+
+    // ---- checkout ----
+
+    @Test
+    @DisplayName("checkout charges the licence + service fee and records which files it delivers")
+    @SuppressWarnings("unchecked")
+    void checkoutLease() throws StripeException {
+        String url = selling.checkout("p1", "premium", buyer);
+        assertThat(url).isEqualTo("https://checkout.stripe.test/cs_1");
+
+        ArgumentCaptor<SalePricing.Quote> quote = ArgumentCaptor.forClass(SalePricing.Quote.class);
+        ArgumentCaptor<Map<String, String>> metadata = ArgumentCaptor.forClass(Map.class);
+        verify(stripe).createPostCheckout(quote.capture(), eq("acct_1"), eq("Night Drive"), eq("Premium lease"),
+            eq("seller"), eq("buyer@example.com"), metadata.capture(),
+            eq("https://featureme.test/post/p1?purchase=success"), anyString());
+        assertThat(quote.getValue().priceCents()).isEqualTo(5000);
+        assertThat(quote.getValue().sellerCents()).isEqualTo(4250);
+        assertThat(metadata.getValue()).containsEntry("tier", "PREMIUM")
+            .containsEntry("mp3Key", "private/downloads/a.mp3")
+            .containsEntry("wavKey", "private/downloads/a.wav")
+            .doesNotContainKey("stemsKey")
+            .containsEntry("buyerId", "b1").containsEntry("sellerAccountId", "acct_1");
+        // Leases don't hold anything
+        verify(mongo, never()).updateFirst(any(Query.class), any(Update.class), eq(Posts.class));
+    }
+
+    @Test
+    @DisplayName("can't buy your own post, a licence that isn't on sale, or one you already have (or beat)")
+    void checkoutRefusals() {
+        assertThatThrownBy(() -> selling.checkout("p1", "BASIC", seller)).hasMessageContaining("your own post");
+        assertThatThrownBy(() -> selling.checkout("p1", "STEMS", buyer)).hasMessageContaining("isn't on sale");
+        assertThatThrownBy(() -> selling.checkout("p1", "NOPE", buyer))
+            .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.BAD_REQUEST));
+
+        when(purchases.ownedTiers("b1", "p1")).thenReturn(EnumSet.of(LicenseTier.PREMIUM));
+        assertThatThrownBy(() -> selling.checkout("p1", "PREMIUM", buyer)).hasMessageContaining("already own this licence");
+        assertThatThrownBy(() -> selling.checkout("p1", "BASIC", buyer)).hasMessageContaining("bigger licence");
+        // Upgrading is fine
+        assertThat(selling.checkout("p1", "EXCLUSIVE", buyer)).isNotNull();
+
+        seller.setSellerReady(false);
+        assertThatThrownBy(() -> selling.checkout("p1", "BASIC", user("c", "c"))).hasMessageContaining("can't take payments");
+    }
+
+    @Test
+    @DisplayName("checking out the exclusive holds it, so a second buyer is turned away")
+    void exclusiveHold() throws StripeException {
+        assertThat(selling.checkout("p1", "EXCLUSIVE", buyer)).isNotNull();
+        ArgumentCaptor<Update> updates = ArgumentCaptor.forClass(Update.class);
+        verify(mongo, org.mockito.Mockito.times(2)).updateFirst(any(Query.class), updates.capture(), eq(Posts.class));
+        Document hold = (Document) updates.getAllValues().get(0).getUpdateObject().get("$set");
+        assertThat(hold).containsEntry("sale.exclusiveHoldBuyerId", "b1");
+        Document session = (Document) updates.getAllValues().get(1).getUpdateObject().get("$set");
+        assertThat(session).containsEntry("sale.exclusiveHoldSessionId", "cs_1");
+
+        // Someone else holds it: the atomic update matches nothing
+        when(mongo.updateFirst(any(Query.class), any(Update.class), eq(Posts.class))).thenReturn(updated(0));
+        org.mockito.Mockito.clearInvocations(stripe);
+        assertThatThrownBy(() -> selling.checkout("p1", "EXCLUSIVE", user("b2", "other")))
+            .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.CONFLICT))
+            .hasMessageContaining("checking out the exclusive");
+        verify(stripe, never()).createPostCheckout(any(), anyString(), anyString(), anyString(), anyString(), any(),
+            any(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("if Stripe fails, the exclusive hold is let go")
+    void exclusiveHoldReleasedOnStripeError() throws StripeException {
+        when(stripe.createPostCheckout(any(), anyString(), anyString(), anyString(), anyString(), any(), any(),
+            anyString(), anyString())).thenThrow(new com.stripe.exception.ApiConnectionException("down"));
+        assertThatThrownBy(() -> selling.checkout("p1", "EXCLUSIVE", buyer))
+            .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.BAD_GATEWAY));
+        ArgumentCaptor<Update> updates = ArgumentCaptor.forClass(Update.class);
+        verify(mongo, org.mockito.Mockito.times(2)).updateFirst(any(Query.class), updates.capture(), eq(Posts.class));
+        assertThat(updates.getAllValues().get(1).getUpdateObject().get("$unset").toString())
+            .contains("sale.exclusiveHoldBuyerId");
+    }
+
+    @Test
+    @DisplayName("backing out of the exclusive frees it and closes the checkout")
+    void releaseExclusive() throws StripeException {
+        post.getSale().setExclusiveHoldBuyerId("b1");
+        post.getSale().setExclusiveHoldUntil(Instant.now().plusSeconds(600));
+        post.getSale().setExclusiveHoldSessionId("cs_9");
+        selling.releaseExclusive("p1", user("b2", "other")); // not theirs: nothing happens
+        verify(stripe, never()).expireCheckout(anyString());
+        selling.releaseExclusive("p1", buyer);
+        verify(stripe).expireCheckout("cs_9");
+        verify(mongo).updateFirst(any(Query.class), any(Update.class), eq(Posts.class));
+    }
+
+    // ---- webhook ----
+
+    private Map<String, String> paidMetadata(String tier) {
+        return Map.of("postId", "p1", "postTitle", "Night Drive", "tier", tier, "buyerId", "b1",
+            "buyerUserName", "buyer", "sellerUserName", "seller");
+    }
+
+    @Test
+    @DisplayName("a paid exclusive takes the post off sale")
+    void exclusiveSale() throws StripeException {
+        when(purchases.recordPaid(anyString(), anyString(), any(), any(), any())).thenReturn(true);
+        assertThat(selling.recordSale("cs_1", "pi_1", paidMetadata("EXCLUSIVE"), "Jane Doe")).isTrue();
+        ArgumentCaptor<Update> update = ArgumentCaptor.forClass(Update.class);
+        verify(mongo).updateFirst(any(Query.class), update.capture(), eq(Posts.class));
+        assertThat((Document) update.getValue().getUpdateObject().get("$set"))
+            .containsEntry("sale.exclusiveBuyerId", "b1").containsEntry("price", 0.0);
+        verify(stripe, never()).refundInFull(anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("an exclusive is never sold twice: a second payment is refunded in full")
+    void exclusiveSoldTwiceRefunds() throws StripeException {
+        when(purchases.recordPaid(anyString(), anyString(), any(), any(), any())).thenReturn(true);
+        when(mongo.updateFirst(any(Query.class), any(Update.class), eq(Posts.class))).thenReturn(updated(0));
+        selling.recordSale("cs_2", "pi_2", paidMetadata("EXCLUSIVE"), null);
+        verify(stripe).refundInFull(eq("pi_2"), anyString());
+    }
+
+    @Test
+    @DisplayName("a repeated webhook or a lease doesn't touch the post")
+    void leaseOrRepeat() throws StripeException {
+        when(purchases.recordPaid(anyString(), anyString(), any(), any(), any())).thenReturn(true);
+        selling.recordSale("cs_3", "pi_3", paidMetadata("BASIC"), null);
+        when(purchases.recordPaid(anyString(), anyString(), any(), any(), any())).thenReturn(false);
+        selling.recordSale("cs_1", "pi_1", paidMetadata("EXCLUSIVE"), null);
+        verify(mongo, never()).updateFirst(any(Query.class), any(Update.class), eq(Posts.class));
+    }
+
+    @Test
+    @DisplayName("refunding the exclusive puts the post back on sale")
+    void exclusiveRefundReopens() {
+        PostPurchase p = new PostPurchase();
+        p.setPostId("p1");
+        p.setBuyerId("b1");
+        p.setTier("EXCLUSIVE");
+        post.getSale().setExclusiveBuyerId("b1");
+        when(purchases.markRefunded(eq("pi_1"), any())).thenReturn(List.of(p));
+        assertThat(selling.recordRefund("pi_1")).isEqualTo(1);
+        ArgumentCaptor<Update> update = ArgumentCaptor.forClass(Update.class);
+        verify(mongo).updateFirst(any(Query.class), update.capture(), eq(Posts.class));
+        assertThat((Document) update.getValue().getUpdateObject().get("$set")).containsEntry("price", 25.0);
+    }
+
+    @Test
+    @DisplayName("an expired exclusive checkout frees the hold")
+    void expiredCheckout() {
+        selling.checkoutExpired("cs_1", paidMetadata("BASIC"));
+        verify(mongo, never()).updateFirst(any(Query.class), any(Update.class), eq(Posts.class));
+        selling.checkoutExpired("cs_1", paidMetadata("EXCLUSIVE"));
+        verify(mongo).updateFirst(any(Query.class), any(Update.class), eq(Posts.class));
+    }
+
+    // ---- downloads and licences ----
+
+    private PostPurchase bought(String tier, boolean wav) {
+        PostPurchase p = new PostPurchase();
+        p.setId("pur_1");
+        p.setBuyerId("b1");
+        p.setSellerId("s1");
+        p.setPostId("p1");
+        p.setTier(tier);
+        p.setStatus(PostPurchase.PAID);
+        p.setMp3Key("private/downloads/old.mp3");
+        p.setMp3FileName("Night Drive.mp3");
+        if (wav) {
+            p.setWavKey("private/downloads/old.wav");
+            p.setWavFileName("Night Drive.wav");
+        }
+        return p;
+    }
+
+    @Test
+    @DisplayName("buyers get only the files their licence includes, as they were when bought")
+    void downloads() {
+        assertThatThrownBy(() -> selling.download("p1", "MP3", buyer))
+            .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.FORBIDDEN));
+
+        when(purchases.paidPurchases("b1", "p1")).thenReturn(List.of(bought("BASIC", false)));
+        assertThat(selling.download("p1", "MP3", buyer).url()).isEqualTo("https://signed/private/downloads/old.mp3");
+        assertThatThrownBy(() -> selling.download("p1", "WAV", buyer)).hasMessageContaining("doesn't include");
+
+        when(purchases.paidPurchases("b1", "p1")).thenReturn(List.of(bought("BASIC", false), bought("PREMIUM", true)));
+        assertThat(selling.download("p1", "wav", buyer).fileName()).isEqualTo("Night Drive.wav");
+        assertThat(selling.ownership("p1", buyer).files()).containsExactly("MP3", "WAV");
+
+        // The creator gets everything they uploaded
+        assertThat(selling.download("p1", "WAV", seller).url()).isEqualTo("https://signed/private/downloads/a.wav");
+        assertThat(selling.ownership("p1", seller).author()).isTrue();
+        assertThatThrownBy(() -> selling.download("p1", "BOGUS", buyer))
+            .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.BAD_REQUEST));
+    }
+
+    @Test
+    @DisplayName("buyers keep their files after the post is deleted")
+    void downloadAfterDelete() {
+        when(postsRepository.findById("gone")).thenReturn(Optional.empty());
+        PostPurchase p = bought("BASIC", false);
+        p.setPostId("gone");
+        when(purchases.paidPurchases("b1", "gone")).thenReturn(List.of(p));
+        assertThat(selling.download("gone", "MP3", buyer).url()).isEqualTo("https://signed/private/downloads/old.mp3");
+    }
+
+    @Test
+    @DisplayName("a licence is for its buyer (while paid) and its seller only")
+    void licenceAccess() {
+        PostPurchase p = bought("PREMIUM", true);
+        when(purchases.findById("pur_1")).thenReturn(Optional.of(p));
+        assertThat(selling.licenseFor("pur_1", buyer)).isSameAs(p);
+        assertThat(selling.licenseFor("pur_1", seller)).isSameAs(p);
+        assertThatThrownBy(() -> selling.licenseFor("pur_1", user("z", "z")))
+            .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.NOT_FOUND));
+        p.setStatus(PostPurchase.REFUNDED);
+        assertThatThrownBy(() -> selling.licenseFor("pur_1", buyer)).hasMessageContaining("refunded");
+    }
+
+    @Test
+    @DisplayName("file names are cleaned of paths and odd characters")
+    void cleanNames() {
+        assertThat(SellingService.cleanFileName("C:\\Users\\me\\beat?.wav")).isEqualTo("beat.wav");
+        assertThat(SellingService.cleanFileName("../../etc/passwd")).isEqualTo("passwd");
+        assertThat(SellingService.cleanFileName(null)).isEqualTo("download");
+        assertThat(SellingService.baseName("Night/Drive: 2", "x.wav")).isEqualTo("NightDrive 2");
+        assertThat(SellingService.baseName("", "my beat.wav")).isEqualTo("my beat");
     }
 }

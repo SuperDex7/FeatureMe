@@ -58,19 +58,12 @@ public class Posts {
     // Keep totalDownloads as cached field for performance (will be calculated from PostDownload collection)
     private int totalDownloads = 0;
 
-    // Selling. priceCents is what buyers are charged (price above is the same
-    // amount in dollars, for display). Both are only ever set by the server
-    // through setSalePrice, never from the client's JSON.
+    // Selling: the licences and private files (server-only, never from or to the client's JSON).
+    // price above is the cheapest licence in dollars, for display; music is the public preview.
     @JsonIgnore
-    private long priceCents = 0;
-    // The file buyers get: a private S3 object (never public, never sent to
-    // clients). The music field above is the public preview everyone hears.
-    @JsonIgnore
-    private String downloadKey;
-    @JsonIgnore
-    private String downloadFileName;
-    @JsonIgnore
-    private long downloadSize;
+    private SaleListing sale;
+    // How many licences have been bought (refunds take them back off)
+    private int salesCount = 0;
 
     public Posts() { }
 
@@ -239,46 +232,35 @@ public class Posts {
         this.freeDownload = freeDownload;
     }
 
-    public long getPriceCents() {
-        return priceCents;
+    public SaleListing getSale() {
+        return sale;
     }
 
-    /** Sets the sale price in cents (0 = not for sale) and the display price to match */
+    /** Sets the licences; the display price becomes the cheapest one */
     @JsonIgnore
-    public void setSalePrice(long priceCents) {
-        this.priceCents = priceCents;
-        this.price = priceCents / 100.0;
+    public void setSale(SaleListing sale) {
+        this.sale = sale;
+        this.price = sale == null ? 0 : sale.lowestPriceCents() / 100.0;
     }
 
-    public String getDownloadKey() {
-        return downloadKey;
-    }
-
-    @JsonIgnore
-    public void setDownloadKey(String downloadKey) {
-        this.downloadKey = downloadKey;
-    }
-
-    public String getDownloadFileName() {
-        return downloadFileName;
+    public int getSalesCount() {
+        return salesCount;
     }
 
     @JsonIgnore
-    public void setDownloadFileName(String downloadFileName) {
-        this.downloadFileName = downloadFileName;
+    public void setSalesCount(int salesCount) {
+        this.salesCount = salesCount;
     }
 
-    public long getDownloadSize() {
-        return downloadSize;
-    }
-
-    @JsonIgnore
-    public void setDownloadSize(long downloadSize) {
-        this.downloadSize = downloadSize;
-    }
-
-    /** For sale: has a price and a file to deliver */
+    /** Licences can be bought right now */
     public boolean isForSale() {
-        return priceCents > 0 && downloadKey != null;
+        return sale != null && sale.getMp3Key() != null && sale.lowestPriceCents() > 0 && !sale.soldExclusively();
+    }
+
+    /** FOR_SALE, SOLD_EXCLUSIVE, or null for a normal post */
+    public String saleStatus() {
+        if (sale == null || sale.getMp3Key() == null) return null;
+        if (sale.soldExclusively()) return "SOLD_EXCLUSIVE";
+        return sale.lowestPriceCents() > 0 ? "FOR_SALE" : null;
     }
 }

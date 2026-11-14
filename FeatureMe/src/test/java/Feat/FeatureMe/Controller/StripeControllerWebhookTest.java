@@ -200,7 +200,8 @@ class StripeControllerWebhookTest {
     // ---- Paid posts ----
 
     private static final String PURCHASE_SESSION = "{\"id\":\"cs_9\",\"object\":\"checkout.session\",\"mode\":\"payment\","
-        + "\"payment_status\":\"%s\",\"payment_intent\":\"pi_9\",\"metadata\":{\"kind\":\"post_purchase\","
+        + "\"payment_status\":\"%s\",\"payment_intent\":\"pi_9\",\"customer_details\":{\"name\":\"Jane Doe\"},"
+        + "\"metadata\":{\"kind\":\"post_purchase\",\"tier\":\"BASIC\","
         + "\"postId\":\"p1\",\"buyerId\":\"b1\",\"buyerUserName\":\"buyer\",\"priceCents\":\"500\"}}";
 
     @Test
@@ -211,7 +212,7 @@ class StripeControllerWebhookTest {
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<java.util.Map<String, String>> meta = ArgumentCaptor.forClass(java.util.Map.class);
-        verify(postPurchaseService).recordPaid(eq("cs_9"), eq("pi_9"), meta.capture(), any());
+        verify(sellingService).recordSale(eq("cs_9"), eq("pi_9"), meta.capture(), eq("Jane Doe"));
         assertThat(meta.getValue()).containsEntry("postId", "p1").containsEntry("buyerId", "b1");
         verify(subscriptionAccess, never()).apply(any(), any(), any(), any(), any());
     }
@@ -221,11 +222,20 @@ class StripeControllerWebhookTest {
     void postPurchaseAsync() throws Exception {
         String pending = event(Stripe.API_VERSION, "checkout.session.completed", PURCHASE_SESSION.formatted("unpaid"));
         send(pending, signature(pending)).andExpect(status().isOk());
-        verify(postPurchaseService, never()).recordPaid(any(), any(), any(), any());
+        verify(sellingService, never()).recordSale(any(), any(), any(), any());
 
         String paid = event(Stripe.API_VERSION, "checkout.session.async_payment_succeeded", PURCHASE_SESSION.formatted("paid"));
         send(paid, signature(paid)).andExpect(status().isOk());
-        verify(postPurchaseService).recordPaid(eq("cs_9"), eq("pi_9"), any(), any());
+        verify(sellingService).recordSale(eq("cs_9"), eq("pi_9"), any(), any());
+    }
+
+    @Test
+    @DisplayName("an unpaid checkout that expires lets go of an exclusive hold")
+    void expiredCheckout() throws Exception {
+        String payload = event(Stripe.API_VERSION, "checkout.session.expired", PURCHASE_SESSION.formatted("unpaid"));
+        send(payload, signature(payload)).andExpect(status().isOk());
+        verify(sellingService).checkoutExpired(eq("cs_9"), any());
+        verify(sellingService, never()).recordSale(any(), any(), any(), any());
     }
 
     @Test
@@ -234,12 +244,12 @@ class StripeControllerWebhookTest {
         String partial = event(Stripe.API_VERSION, "charge.refunded",
             "{\"id\":\"ch_1\",\"object\":\"charge\",\"payment_intent\":\"pi_9\",\"refunded\":false,\"amount_refunded\":100}");
         send(partial, signature(partial)).andExpect(status().isOk());
-        verify(postPurchaseService, never()).markRefunded(any(), any());
+        verify(sellingService, never()).recordRefund(any());
 
         String full = event(Stripe.API_VERSION, "charge.refunded",
             "{\"id\":\"ch_1\",\"object\":\"charge\",\"payment_intent\":\"pi_9\",\"refunded\":true,\"amount_refunded\":546}");
         send(full, signature(full)).andExpect(status().isOk());
-        verify(postPurchaseService).markRefunded(eq("pi_9"), any());
+        verify(sellingService).recordRefund("pi_9");
     }
 
     @Test
@@ -258,7 +268,7 @@ class StripeControllerWebhookTest {
         String lost = event(Stripe.API_VERSION, "charge.dispute.closed",
             "{\"id\":\"dp_2\",\"object\":\"dispute\",\"payment_intent\":\"pi_8\",\"status\":\"lost\"}");
         send(lost, signature(lost)).andExpect(status().isOk());
-        verify(postPurchaseService).markRefunded(eq("pi_8"), any());
+        verify(sellingService).recordRefund("pi_8");
     }
 
     @Test

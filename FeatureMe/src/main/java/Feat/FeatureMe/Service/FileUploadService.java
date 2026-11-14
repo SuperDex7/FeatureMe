@@ -31,7 +31,11 @@ public class FileUploadService {
      * @return A unique filename with folder path
      */
     public String generateUniqueFilenameWithFolder(MultipartFile file, String folder) {
-        String originalFilename = file.getOriginalFilename();
+        return generateUniqueFilenameWithFolder(file.getOriginalFilename(), folder);
+    }
+
+    /** Same, from a file name (only its extension is kept) */
+    public String generateUniqueFilenameWithFolder(String originalFilename, String folder) {
         String fileExtension = "";
         
         if (originalFilename != null && originalFilename.contains(".")) {

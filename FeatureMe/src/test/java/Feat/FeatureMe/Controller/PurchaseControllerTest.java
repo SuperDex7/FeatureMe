@@ -27,6 +27,7 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import Feat.FeatureMe.Entity.PostPurchase;
 import Feat.FeatureMe.Entity.User;
 import Feat.FeatureMe.Service.CachedUserDetailsService;
 import Feat.FeatureMe.Service.JwtService;
@@ -35,7 +36,7 @@ import Feat.FeatureMe.Service.PostPurchaseService;
 import Feat.FeatureMe.Service.PostsService;
 import Feat.FeatureMe.Service.RateLimitingService;
 import Feat.FeatureMe.Service.SaleException;
-import Feat.FeatureMe.Service.SalePricing;
+import Feat.FeatureMe.Service.PurchaseReportService;
 import Feat.FeatureMe.Service.SellingService;
 import Feat.FeatureMe.Service.UserService;
 import Feat.FeatureMe.config.SecurityConfig;
@@ -53,6 +54,7 @@ class PurchaseControllerTest {
     @MockitoBean private UserService userService;
     @MockitoBean private PostDownloadService postDownloadService;
     @MockitoBean private PostsService postsService;
+    @MockitoBean private PurchaseReportService reports;
     @MockitoBean private JwtService jwtService;
     @MockitoBean private CachedUserDetailsService cachedUserDetailsService;
     @MockitoBean private RateLimitingService rateLimitingService;
@@ -72,45 +74,84 @@ class PurchaseControllerTest {
     }
 
     @Test
-    @DisplayName("anyone can see a price quote")
+    @DisplayName("anyone can see the licences and prices")
     void quoteIsPublic() throws Exception {
-        when(selling.quote("p1")).thenReturn(new SalePricing.Quote(300, 46, 346, 45, 255, "usd"));
+        when(selling.listing(eq("p1"), any())).thenReturn(new SellingService.ListingView("FOR_SALE", 3, "FULL", false,
+            List.of(new SellingService.TierOffer("BASIC", "Basic lease", 300, 46, 346, 255, List.of("MP3"), List.of("x"))),
+            List.of("credit"), "usd"));
         mockMvc.perform(get("/api/purchases/quote/p1"))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.totalCents").value(346))
-            .andExpect(jsonPath("$.serviceFeeCents").value(46));
+            .andExpect(jsonPath("$.salesCount").value(3))
+            .andExpect(jsonPath("$.tiers[0].totalCents").value(346))
+            .andExpect(jsonPath("$.tiers[0].files[0]").value("MP3"));
     }
 
     @Test
     @DisplayName("buying and downloading need a login")
     void loginRequired() throws Exception {
-        mockMvc.perform(post("/api/purchases/checkout/p1").with(csrf())).andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/purchases/checkout/p1").param("tier", "BASIC").with(csrf()))
+            .andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/purchases/download/p1")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/purchases/seller")).andExpect(status().isUnauthorized());
-        verify(selling, never()).checkout(anyString(), any());
+        mockMvc.perform(get("/api/purchases/license/pur_1")).andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/purchases/report/p1").with(csrf()).contentType("application/json")
+            .content("{\"reason\":\"WRONG_FILE\"}")).andExpect(status().isUnauthorized());
+        verify(selling, never()).checkout(anyString(), any(), any());
     }
 
     @Test
     @WithMockUser(username = "buyer@example.com")
     @DisplayName("checkout returns Stripe's URL, and problems come back as a readable error")
     void checkout() throws Exception {
-        when(selling.checkout(eq("p1"), any())).thenReturn("https://checkout.stripe.test/cs_1");
-        mockMvc.perform(post("/api/purchases/checkout/p1").with(csrf()))
+        when(selling.checkout(eq("p1"), eq("PREMIUM"), any())).thenReturn("https://checkout.stripe.test/cs_1");
+        mockMvc.perform(post("/api/purchases/checkout/p1").param("tier", "PREMIUM").with(csrf()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.url").value("https://checkout.stripe.test/cs_1"));
 
-        when(selling.checkout(eq("p2"), any())).thenThrow(new SaleException(HttpStatus.CONFLICT, "You already own this."));
-        mockMvc.perform(post("/api/purchases/checkout/p2").with(csrf()))
+        when(selling.checkout(eq("p2"), any(), any())).thenThrow(new SaleException(HttpStatus.CONFLICT, "You already own this licence."));
+        mockMvc.perform(post("/api/purchases/checkout/p2").param("tier", "BASIC").with(csrf()))
             .andExpect(status().isConflict())
-            .andExpect(jsonPath("$.error").value("You already own this."));
+            .andExpect(jsonPath("$.error").value("You already own this licence."));
+    }
+
+    @Test
+    @WithMockUser(username = "buyer@example.com")
+    @DisplayName("the licence downloads as a PDF")
+    void licencePdf() throws Exception {
+        PostPurchase p = new PostPurchase();
+        p.setId("pur_1");
+        p.setPostTitle("Night Drive");
+        p.setTier("PREMIUM");
+        p.setSellerUserName("seller");
+        p.setBuyerUserName("buyer");
+        p.setMp3Key("k");
+        when(selling.licenseFor("pur_1", buyer)).thenReturn(p);
+        byte[] body = mockMvc.perform(get("/api/purchases/license/pur_1"))
+            .andExpect(status().isOk())
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                .contentType("application/pdf"))
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                .string("Content-Disposition", org.hamcrest.Matchers.containsString("Night Drive - licence.pdf")))
+            .andReturn().getResponse().getContentAsByteArray();
+        org.assertj.core.api.Assertions.assertThat(new String(body, 0, 5)).isEqualTo("%PDF-");
+    }
+
+    @Test
+    @WithMockUser(username = "buyer@example.com")
+    @DisplayName("buyers can report a purchase")
+    void report() throws Exception {
+        mockMvc.perform(post("/api/purchases/report/p1").with(csrf()).contentType("application/json")
+                .content("{\"reason\":\"WRONG_FILE\",\"details\":\"silent file\"}"))
+            .andExpect(status().isOk());
+        verify(reports).report("p1", "WRONG_FILE", "silent file", buyer);
     }
 
     @Test
     @WithMockUser(username = "buyer@example.com")
     @DisplayName("a download is counted for the post's stats")
     void downloadCounts() throws Exception {
-        when(selling.download(eq("p1"), any())).thenReturn(new SellingService.DownloadLink("https://signed/x", "x.wav"));
-        mockMvc.perform(get("/api/purchases/download/p1"))
+        when(selling.download(eq("p1"), eq("WAV"), any())).thenReturn(new SellingService.DownloadLink("https://signed/x", "x.wav"));
+        mockMvc.perform(get("/api/purchases/download/p1").param("file", "WAV"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.url").value("https://signed/x"));
         verify(postDownloadService).createDownload("p1", "b1", "buyer");

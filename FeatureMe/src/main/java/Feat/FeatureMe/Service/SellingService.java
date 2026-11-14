@@ -1,9 +1,15 @@
 package Feat.FeatureMe.Service;
 
-import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -19,25 +25,34 @@ import org.springframework.web.multipart.MultipartFile;
 
 import com.stripe.exception.StripeException;
 
+import Feat.FeatureMe.Dto.NotificationsDTO;
 import Feat.FeatureMe.Entity.PostPurchase;
 import Feat.FeatureMe.Entity.Posts;
+import Feat.FeatureMe.Entity.SaleListing;
 import Feat.FeatureMe.Entity.User;
 import Feat.FeatureMe.Repository.PostsRepository;
+import Feat.FeatureMe.Service.LicenseTier.SaleFile;
 
 /**
- * Selling posts: creators setting up payouts, putting a price and a file on
- * a post, buyers checking out, and buyers (and the creator) downloading.
+ * Selling posts: creators setting up payouts and listing licences, buyers
+ * checking out, and buyers (and the creator) downloading.
  *
- * The purchase itself is only recorded by the Stripe webhook
- * (PostPurchaseService.recordPaid), never by the buyer's browser coming back
- * from checkout.
+ * A post for sale has one master upload (WAV or MP3). The server makes the
+ * public preview and the MP3 buyers get from it, so the preview is always the
+ * song being sold. Purchases are only recorded by the Stripe webhook
+ * (recordSale), never by the buyer's browser coming back from checkout.
  */
 @Service
 public class SellingService {
 
-    static final Set<String> DOWNLOAD_TYPES = Set.of("mp3", "wav", "zip");
-    static final long MAX_DOWNLOAD_BYTES = 100L * 1024 * 1024; // matches spring.servlet.multipart.max-file-size
+    static final long MAX_MASTER_BYTES = 150L * 1024 * 1024;
+    static final long MAX_STEMS_BYTES = 250L * 1024 * 1024;
+    static final double MAX_SONG_SECONDS = 20 * 60;
+    static final int PREVIEW_KBPS = 128;
+    static final int MP3_KBPS = 320;
     static final Duration DOWNLOAD_LINK_LIFETIME = Duration.ofMinutes(5);
+    /** The exclusive stays held a little past the checkout's own expiry */
+    static final Duration EXCLUSIVE_HOLD = Duration.ofSeconds(StripeConnectGateway.CHECKOUT_LIFETIME_SECONDS + 120);
 
     private final MongoTemplate mongoTemplate;
     private final PostsRepository postsRepository;
@@ -45,10 +60,13 @@ public class SellingService {
     private final SalePricing pricing;
     private final PostPurchaseService purchases;
     private final S3Service s3Service;
+    private final AudioProcessor audio;
+    private final NotificationService notificationService;
     private final String frontendUrl;
 
     public SellingService(MongoTemplate mongoTemplate, PostsRepository postsRepository, StripeConnectGateway stripe,
-            SalePricing pricing, PostPurchaseService purchases, S3Service s3Service,
+            SalePricing pricing, PostPurchaseService purchases, S3Service s3Service, AudioProcessor audio,
+            NotificationService notificationService,
             @Value("${app.frontend-url:https://featureme.co}") String frontendUrl) {
         this.mongoTemplate = mongoTemplate;
         this.postsRepository = postsRepository;
@@ -56,13 +74,16 @@ public class SellingService {
         this.pricing = pricing;
         this.purchases = purchases;
         this.s3Service = s3Service;
+        this.audio = audio;
+        this.notificationService = notificationService;
         this.frontendUrl = frontendUrl.replaceAll("/+$", "");
     }
 
     // ---- Creators: payouts -------------------------------------------------
 
     public record SellerStatus(boolean connected, boolean ready, boolean detailsSubmitted, boolean payoutsEnabled,
-            long sales, long earnedCents, int platformFeePercent, long minPriceCents, long maxPriceCents) { }
+            long sales, long earnedCents, int platformFeePercent, long minPriceCents, long maxPriceCents,
+            long payoutDelayDays) { }
 
     /** The creator's payout setup, refreshed from Stripe until it's ready */
     public SellerStatus sellerStatus(User user) {
@@ -86,7 +107,8 @@ public class SellingService {
         }
         PostPurchaseService.SalesSummary sales = purchases.salesOf(user.getId());
         return new SellerStatus(account != null, ready, details, payouts, sales.sales(), sales.earnedCents(),
-            pricing.platformFeePercent(), pricing.minPriceCents(), pricing.maxPriceCents());
+            pricing.platformFeePercent(), pricing.minPriceCents(), pricing.maxPriceCents(),
+            StripeConnectGateway.PAYOUT_DELAY_DAYS);
     }
 
     /** Stripe's sign-up page for this creator (creating their account the first time) */
@@ -104,6 +126,12 @@ public class SellingService {
                 if (!saved) {
                     User fresh = mongoTemplate.findById(user.getId(), User.class);
                     account = fresh != null ? fresh.getStripeConnectAccountId() : account;
+                }
+            } else {
+                try {
+                    stripe.ensurePayoutDelay(account);
+                } catch (StripeException e) {
+                    System.err.println("Stripe: couldn't set the payout hold on " + account + ": " + e.getMessage());
                 }
             }
             return stripe.onboardingLink(account, frontendUrl + "/selling?refresh=1", frontendUrl + "/selling?done=1");
@@ -135,50 +163,175 @@ public class SellingService {
     // ---- Creators: listing a post for sale ---------------------------------
 
     /**
-     * Puts the price and paid file on a new post before it's saved. A price of
-     * 0 means a normal free post (any file sent is ignored).
+     * What the creator asked for: a price in dollars per licence tier
+     * (missing or 0 = not offered) and the preview kind (FULL or CLIP).
      */
-    public void prepareListing(Posts post, double requestedPrice, MultipartFile download, User seller) {
-        long cents;
-        try {
-            cents = pricing.toValidPriceCents(requestedPrice);
-        } catch (IllegalArgumentException e) {
-            throw new SaleException(HttpStatus.BAD_REQUEST, e.getMessage());
-        }
-        post.setSalePrice(cents);
-        if (cents == 0) {
-            return;
+    public record ListingRequest(Map<String, Double> prices, String preview) { }
+
+    /** The audio prepared for a new post for sale; the caller uploads preview publicly and deletes it */
+    public record PreparedListing(Path preview) { }
+
+    /**
+     * Checks the licences and files for a new post, makes the MP3s from the
+     * master, uploads the paid files privately and puts the listing on the
+     * post (before it's saved).
+     */
+    public PreparedListing prepareListing(Posts post, ListingRequest request, MultipartFile master,
+            MultipartFile stems, User seller) {
+        Map<LicenseTier, Long> prices = validPrices(request == null ? null : request.prices());
+        if (prices.isEmpty()) {
+            throw new SaleException(HttpStatus.BAD_REQUEST, "Pick at least one licence to sell.");
         }
         requireCanSell(seller);
-        attachDownload(post, download);
-        post.setFreeDownload(false);
+        boolean clip = SaleListing.PREVIEW_CLIP.equalsIgnoreCase(request.preview());
+
+        if (master == null || master.isEmpty()) {
+            throw new SaleException(HttpStatus.BAD_REQUEST, "Add the song you're selling.");
+        }
+        String masterName = cleanFileName(master.getOriginalFilename());
+        String masterExt = extension(masterName);
+        if (!masterExt.equals("wav") && !masterExt.equals("mp3")) {
+            throw new SaleException(HttpStatus.BAD_REQUEST, "The song must be a WAV or MP3 file.");
+        }
+        if (master.getSize() > MAX_MASTER_BYTES) {
+            throw new SaleException(HttpStatus.BAD_REQUEST, "The song can be up to 150 MB.");
+        }
+        boolean isWav = masterExt.equals("wav");
+        boolean wantsStems = prices.containsKey(LicenseTier.STEMS)
+            || (prices.containsKey(LicenseTier.EXCLUSIVE) && stems != null && !stems.isEmpty());
+        for (LicenseTier tier : prices.keySet()) {
+            if (tier.needsWav() && !isWav) {
+                throw new SaleException(HttpStatus.BAD_REQUEST,
+                    "The " + tier.displayName() + " includes a WAV, so upload the song as a WAV.");
+            }
+            if (tier.needsStems() && (stems == null || stems.isEmpty())) {
+                throw new SaleException(HttpStatus.BAD_REQUEST, "Add the stems ZIP for the Stems lease.");
+            }
+        }
+        if (wantsStems) {
+            if (!extension(cleanFileName(stems.getOriginalFilename())).equals("zip")) {
+                throw new SaleException(HttpStatus.BAD_REQUEST, "Stems must be a ZIP file.");
+            }
+            if (stems.getSize() > MAX_STEMS_BYTES) {
+                throw new SaleException(HttpStatus.BAD_REQUEST, "The stems ZIP can be up to 250 MB.");
+            }
+        }
+
+        List<Path> temps = new ArrayList<>();
+        Path preview = null;
+        try {
+            Path masterFile = temp(temps, "." + masterExt);
+            master.transferTo(masterFile);
+            AudioProcessor.AudioInfo info = audio.probe(masterFile);
+            if (isWav ? !info.isPcm() : !info.isMp3()) {
+                throw new SaleException(HttpStatus.BAD_REQUEST, isWav
+                    ? "That WAV file isn't standard uncompressed audio. Export it again as a WAV."
+                    : "That MP3 file couldn't be read. Export it again as an MP3.");
+            }
+            if (info.durationSeconds() > MAX_SONG_SECONDS) {
+                throw new SaleException(HttpStatus.BAD_REQUEST, "Songs for sale can be up to 20 minutes long.");
+            }
+
+            Path stemsFile = null;
+            if (wantsStems) {
+                stemsFile = temp(temps, ".zip");
+                stems.transferTo(stemsFile);
+                if (!isZip(stemsFile)) {
+                    throw new SaleException(HttpStatus.BAD_REQUEST, "The stems file isn't a valid ZIP.");
+                }
+            }
+
+            // The MP3 buyers get: made from the WAV, or the uploaded MP3 itself
+            Path mp3File = masterFile;
+            if (isWav) {
+                mp3File = temp(temps, ".mp3");
+                audio.toMp3(masterFile, mp3File, MP3_KBPS, 0);
+            }
+            // The public preview everyone hears, from the same master
+            preview = Files.createTempFile("preview-", ".mp3");
+            boolean clipIt = clip && info.durationSeconds() > AudioProcessor.CLIP_SECONDS + 5;
+            audio.toMp3(masterFile, preview, PREVIEW_KBPS, clipIt ? AudioProcessor.CLIP_SECONDS : 0);
+
+            String base = baseName(post.getTitle(), masterName);
+            SaleListing listing = new SaleListing();
+            Map<String, Long> stored = new LinkedHashMap<>();
+            prices.forEach((tier, cents) -> stored.put(tier.name(), cents));
+            listing.setPrices(stored);
+            listing.setPreviewMode(clipIt ? SaleListing.PREVIEW_CLIP : SaleListing.PREVIEW_FULL);
+            listing.setMp3Key(uploadPrivate(mp3File, "mp3"));
+            listing.setMp3FileName(base + ".mp3");
+            if (isWav) {
+                listing.setWavKey(uploadPrivate(masterFile, "wav"));
+                listing.setWavFileName(base + ".wav");
+            }
+            if (stemsFile != null) {
+                listing.setStemsKey(uploadPrivate(stemsFile, "zip"));
+                listing.setStemsFileName(base + " (stems).zip");
+            }
+            post.setSale(listing);
+            post.setFreeDownload(false);
+            return new PreparedListing(preview);
+        } catch (AudioProcessor.AudioException e) {
+            deleteQuietly(preview);
+            throw new SaleException(HttpStatus.BAD_REQUEST, e.getMessage());
+        } catch (IOException e) {
+            deleteQuietly(preview);
+            System.err.println("Selling: couldn't store the upload: " + e.getMessage());
+            throw new SaleException(HttpStatus.INTERNAL_SERVER_ERROR, "Couldn't process the upload. Try again.");
+        } catch (RuntimeException e) {
+            deleteQuietly(preview);
+            throw e;
+        } finally {
+            temps.forEach(SellingService::deleteQuietly);
+        }
     }
 
-    /** Changes the price of the creator's own post (0 stops selling it); a new file is optional */
-    public Posts updateListing(String postId, double requestedPrice, MultipartFile download, User seller) {
+    /** Changes which licences are on sale and their prices (files can't change) */
+    public Posts updateListing(String postId, Map<String, Double> requestedPrices, User seller) {
         Posts post = ownPost(postId, seller);
-        long cents;
-        try {
-            cents = pricing.toValidPriceCents(requestedPrice);
-        } catch (IllegalArgumentException e) {
-            throw new SaleException(HttpStatus.BAD_REQUEST, e.getMessage());
+        SaleListing listing = post.getSale();
+        if (listing == null || listing.getMp3Key() == null) {
+            throw new SaleException(HttpStatus.CONFLICT, "This post wasn't uploaded for sale.");
         }
-        Update update = new Update().set("priceCents", cents).set("price", cents / 100.0);
-        if (cents > 0) {
-            requireCanSell(seller);
-            if (download != null && !download.isEmpty()) {
-                attachDownload(post, download);
-            } else if (post.getDownloadKey() == null) {
-                throw new SaleException(HttpStatus.BAD_REQUEST, "Add the file buyers will download.");
+        if (listing.soldExclusively()) {
+            throw new SaleException(HttpStatus.CONFLICT, "This post was sold exclusively.");
+        }
+        Map<LicenseTier, Long> prices = validPrices(requestedPrices);
+        for (LicenseTier tier : prices.keySet()) {
+            if (tier.needsWav() && listing.getWavKey() == null) {
+                throw new SaleException(HttpStatus.BAD_REQUEST, "The " + tier.displayName() + " needs a WAV upload.");
             }
-            update.set("downloadKey", post.getDownloadKey())
-                .set("downloadFileName", post.getDownloadFileName())
-                .set("downloadSize", post.getDownloadSize())
-                .set("freeDownload", false);
+            if (tier.needsStems() && listing.getStemsKey() == null) {
+                throw new SaleException(HttpStatus.BAD_REQUEST, "The Stems lease needs a stems upload.");
+            }
         }
-        // Only this post's sale fields change (never a whole-post save)
-        mongoTemplate.updateFirst(new Query(Criteria.where("_id").is(postId)), update, Posts.class);
+        if (!prices.isEmpty()) requireCanSell(seller);
+        Map<String, Long> stored = new LinkedHashMap<>();
+        prices.forEach((tier, cents) -> stored.put(tier.name(), cents));
+        listing.setPrices(stored);
+        // Only the sale prices change (never a whole-post save)
+        mongoTemplate.updateFirst(new Query(Criteria.where("_id").is(postId)),
+            new Update().set("sale.prices", stored).set("price", listing.lowestPriceCents() / 100.0), Posts.class);
         return postsRepository.findById(postId).orElse(post);
+    }
+
+    private Map<LicenseTier, Long> validPrices(Map<String, Double> requested) {
+        Map<LicenseTier, Long> prices = new LinkedHashMap<>();
+        if (requested == null) return prices;
+        for (LicenseTier tier : LicenseTier.values()) {
+            Double dollars = requested.entrySet().stream()
+                .filter(e -> tier == LicenseTier.parse(e.getKey())).map(Map.Entry::getValue)
+                .findFirst().orElse(null);
+            if (dollars == null) continue;
+            long cents;
+            try {
+                cents = pricing.toValidPriceCents(dollars);
+            } catch (IllegalArgumentException e) {
+                throw new SaleException(HttpStatus.BAD_REQUEST, tier.displayName() + ": " + e.getMessage());
+            }
+            if (cents > 0) prices.put(tier, cents);
+        }
+        return prices;
     }
 
     private void requireCanSell(User seller) {
@@ -190,33 +343,50 @@ public class SellingService {
         }
     }
 
-    private void attachDownload(Posts post, MultipartFile download) {
-        if (download == null || download.isEmpty()) {
-            throw new SaleException(HttpStatus.BAD_REQUEST, "Add the file buyers will download.");
-        }
-        String name = cleanFileName(download.getOriginalFilename());
-        String ext = name.contains(".") ? name.substring(name.lastIndexOf('.') + 1).toLowerCase() : "";
-        if (!DOWNLOAD_TYPES.contains(ext)) {
-            throw new SaleException(HttpStatus.BAD_REQUEST, "The download must be an MP3, WAV or ZIP file.");
-        }
-        if (download.getSize() > MAX_DOWNLOAD_BYTES) {
-            throw new SaleException(HttpStatus.BAD_REQUEST, "The download can be up to 100 MB.");
-        }
+    private String uploadPrivate(Path file, String ext) {
         String key = S3Service.PRIVATE_PREFIX + "downloads/" + UUID.randomUUID() + "." + ext;
-        File temp = null;
         try {
-            temp = File.createTempFile("paid-download-", "." + ext);
-            download.transferTo(temp);
-            s3Service.uploadPrivateFile(key, temp.toPath(), temp.length());
+            s3Service.uploadPrivateFile(key, file, Files.size(file));
         } catch (IOException | RuntimeException e) {
-            System.err.println("Paid download upload failed: " + e.getMessage());
-            throw new SaleException(HttpStatus.BAD_GATEWAY, "Couldn't upload the download file. Try again.");
-        } finally {
-            if (temp != null) temp.delete();
+            System.err.println("Selling: private upload failed: " + e.getMessage());
+            throw new SaleException(HttpStatus.BAD_GATEWAY, "Couldn't upload the files. Try again.");
         }
-        post.setDownloadKey(key);
-        post.setDownloadFileName(name);
-        post.setDownloadSize(download.getSize());
+        return key;
+    }
+
+    private static Path temp(List<Path> temps, String suffix) throws IOException {
+        Path path = Files.createTempFile("sale-", suffix);
+        temps.add(path);
+        return path;
+    }
+
+    private static boolean isZip(Path file) throws IOException {
+        try (InputStream in = Files.newInputStream(file)) {
+            byte[] head = in.readNBytes(4);
+            return head.length == 4 && head[0] == 'P' && head[1] == 'K'
+                && (head[2] == 3 || head[2] == 5) && (head[3] == 4 || head[3] == 6);
+        }
+    }
+
+    private static void deleteQuietly(Path path) {
+        if (path == null) return;
+        try {
+            Files.deleteIfExists(path);
+        } catch (IOException ignored) {
+            // temp file
+        }
+    }
+
+    static String extension(String name) {
+        return name.contains(".") ? name.substring(name.lastIndexOf('.') + 1).toLowerCase() : "";
+    }
+
+    /** The name buyers' files get: the post title, or the uploaded file's name */
+    public static String baseName(String title, String uploadName) {
+        String base = title == null || title.isBlank() ? uploadName.replaceAll("\\.[^.]*$", "") : title;
+        base = cleanFileName(base.replaceAll("[/\\\\]", "")).trim();
+        if (base.length() > 80) base = base.substring(0, 80).trim();
+        return base.isEmpty() ? "track" : base;
     }
 
     static String cleanFileName(String original) {
@@ -227,32 +397,79 @@ public class SellingService {
     }
 
     private Posts ownPost(String postId, User user) {
-        Posts post = postsRepository.findById(postId)
-            .orElseThrow(() -> new SaleException(HttpStatus.NOT_FOUND, "Post not found."));
+        Posts post = findPost(postId);
         if (post.getAuthor() == null || !user.getId().equals(post.getAuthor().getId())) {
             throw new SaleException(HttpStatus.FORBIDDEN, "You can only change your own posts.");
         }
         return post;
     }
 
-    // ---- Buyers ------------------------------------------------------------
-
-    public SalePricing.Quote quote(String postId) {
-        Posts post = postsRepository.findById(postId)
+    private Posts findPost(String postId) {
+        return postsRepository.findById(postId)
             .orElseThrow(() -> new SaleException(HttpStatus.NOT_FOUND, "Post not found."));
-        if (!post.isForSale()) {
-            throw new SaleException(HttpStatus.CONFLICT, "This post isn't for sale.");
-        }
-        return pricing.quote(post.getPriceCents());
     }
 
-    /** Starts Stripe Checkout for a post. Returns the URL to send the buyer to. */
-    public String checkout(String postId, User buyer) {
-        Posts post = postsRepository.findById(postId)
-            .orElseThrow(() -> new SaleException(HttpStatus.NOT_FOUND, "Post not found."));
+    // ---- Buyers: what's on sale -------------------------------------------
+
+    public record TierOffer(String tier, String name, long priceCents, long serviceFeeCents, long totalCents,
+            long sellerCents, List<String> files, List<String> terms) { }
+
+    public record ListingView(String saleStatus, int salesCount, String previewMode, boolean exclusiveOnHold,
+            List<TierOffer> tiers, List<String> commonTerms, String currency) { }
+
+    /** The licences on sale and what each costs (public; buyer may be null) */
+    public ListingView listing(String postId, User viewer) {
+        Posts post = findPost(postId);
+        String status = post.saleStatus();
+        if (status == null) {
+            throw new SaleException(HttpStatus.CONFLICT, "This post isn't for sale.");
+        }
+        SaleListing listing = post.getSale();
+        List<TierOffer> tiers = new ArrayList<>();
+        if (post.isForSale()) {
+            for (LicenseTier tier : LicenseTier.values()) {
+                Long cents = listing.getPrices().get(tier.name());
+                if (cents == null || cents <= 0) continue;
+                SalePricing.Quote q = pricing.quote(cents);
+                tiers.add(new TierOffer(tier.name(), tier.displayName(), q.priceCents(), q.serviceFeeCents(),
+                    q.totalCents(), q.sellerCents(), filesFor(tier, listing).stream().map(Enum::name).toList(),
+                    tier.terms()));
+            }
+        }
+        boolean onHold = listing.exclusiveHeldByOther(viewer == null ? null : viewer.getId(), Instant.now());
+        return new ListingView(status, post.getSalesCount(), listing.getPreviewMode(), onHold, tiers,
+            LicenseTier.COMMON_TERMS, "usd");
+    }
+
+    /** The files a tier delivers for this listing (exclusive gets whatever was uploaded) */
+    static List<SaleFile> filesFor(LicenseTier tier, SaleListing listing) {
+        List<SaleFile> files = new ArrayList<>();
+        for (SaleFile file : tier.files()) {
+            if (file == SaleFile.WAV && listing.getWavKey() == null) continue;
+            if (file == SaleFile.STEMS && listing.getStemsKey() == null) continue;
+            files.add(file);
+        }
+        return files;
+    }
+
+    // ---- Buyers: checkout ---------------------------------------------------
+
+    /** Starts Stripe Checkout for one licence of a post. Returns the URL to send the buyer to. */
+    public String checkout(String postId, String tierName, User buyer) {
+        LicenseTier tier = LicenseTier.parse(tierName);
+        if (tier == null) {
+            throw new SaleException(HttpStatus.BAD_REQUEST, "Pick a licence.");
+        }
+        Posts post = findPost(postId);
         boolean published = "PUBLISHED".equals(post.getStatus()) || "PARTIALLY_APPROVED".equals(post.getStatus());
         if (!post.isForSale() || !published) {
-            throw new SaleException(HttpStatus.CONFLICT, "This post isn't for sale.");
+            throw new SaleException(HttpStatus.CONFLICT, post.getSale() != null && post.getSale().soldExclusively()
+                ? "This beat was sold exclusively." : "This post isn't for sale.");
+        }
+        SaleListing listing = post.getSale();
+        Long cents = listing.getPrices().get(tier.name());
+        if (cents == null || cents <= 0) {
+            throw new SaleException(HttpStatus.CONFLICT, "That licence isn't on sale.");
         }
         User seller = post.getAuthor();
         if (seller == null || seller.getStripeConnectAccountId() == null || !seller.isSellerReady()) {
@@ -261,17 +478,35 @@ public class SellingService {
         if (seller.getId().equals(buyer.getId())) {
             throw new SaleException(HttpStatus.CONFLICT, "This is your own post.");
         }
-        if (purchases.paidPurchase(buyer.getId(), postId).isPresent()) {
-            throw new SaleException(HttpStatus.CONFLICT, "You already own this.");
+        Set<LicenseTier> owned = purchases.ownedTiers(buyer.getId(), postId);
+        if (owned.stream().anyMatch(t -> t.ordinal() >= tier.ordinal())) {
+            throw new SaleException(HttpStatus.CONFLICT, owned.contains(tier)
+                ? "You already own this licence." : "You already own a bigger licence for this.");
         }
 
-        SalePricing.Quote quote = pricing.quote(post.getPriceCents());
+        if (tier.exclusive()) {
+            holdExclusive(post, buyer);
+        }
+
+        SalePricing.Quote quote = pricing.quote(cents);
         Map<String, String> metadata = new LinkedHashMap<>();
         metadata.put(PostPurchaseService.KIND, PostPurchaseService.KIND_POST);
         metadata.put("postId", post.getId());
         metadata.put("postTitle", truncate(post.getTitle(), 200));
-        metadata.put("downloadKey", post.getDownloadKey());
-        metadata.put("downloadFileName", truncate(post.getDownloadFileName(), 200));
+        metadata.put("tier", tier.name());
+        List<SaleFile> files = filesFor(tier, listing);
+        if (files.contains(SaleFile.MP3)) {
+            metadata.put("mp3Key", listing.getMp3Key());
+            metadata.put("mp3FileName", truncate(listing.getMp3FileName(), 200));
+        }
+        if (files.contains(SaleFile.WAV)) {
+            metadata.put("wavKey", listing.getWavKey());
+            metadata.put("wavFileName", truncate(listing.getWavFileName(), 200));
+        }
+        if (files.contains(SaleFile.STEMS)) {
+            metadata.put("stemsKey", listing.getStemsKey());
+            metadata.put("stemsFileName", truncate(listing.getStemsFileName(), 200));
+        }
         metadata.put("buyerId", buyer.getId());
         metadata.put("buyerUserName", buyer.getUserName());
         metadata.put("sellerId", seller.getId());
@@ -284,46 +519,227 @@ public class SellingService {
         metadata.put("currency", quote.currency());
 
         String postUrl = frontendUrl + "/post/" + post.getId();
+        StripeConnectGateway.Checkout checkout;
         try {
-            return stripe.createPostCheckout(quote, seller.getStripeConnectAccountId(),
-                truncate(post.getTitle(), 200), seller.getUserName(), buyer.getEmail(), metadata,
-                postUrl + "?purchase=success", postUrl + "?purchase=canceled").url();
+            checkout = stripe.createPostCheckout(quote, seller.getStripeConnectAccountId(),
+                truncate(post.getTitle(), 200), tier.displayName(), seller.getUserName(), buyer.getEmail(), metadata,
+                postUrl + "?purchase=success", postUrl + "?purchase=canceled&tier=" + tier.name());
         } catch (StripeException e) {
+            if (tier.exclusive()) clearHold(postId, buyer.getId());
             System.err.println("Stripe: checkout failed for post " + postId + ": " + e.getMessage());
             throw new SaleException(HttpStatus.BAD_GATEWAY, "Couldn't start checkout. Try again in a minute.");
         }
+        if (tier.exclusive()) {
+            mongoTemplate.updateFirst(new Query(Criteria.where("_id").is(postId)
+                    .and("sale.exclusiveHoldBuyerId").is(buyer.getId())),
+                new Update().set("sale.exclusiveHoldSessionId", checkout.id()), Posts.class);
+        }
+        return checkout.url();
+    }
+
+    /**
+     * Holds the exclusive for this buyer while they check out, so nobody else
+     * can buy it at the same time. Atomic: only one buyer can get the hold.
+     */
+    private void holdExclusive(Posts post, User buyer) {
+        Instant now = Instant.now();
+        String oldSession = post.getSale().getExclusiveHoldSessionId();
+        boolean heldByThisBuyer = buyer.getId().equals(post.getSale().getExclusiveHoldBuyerId());
+        Query query = new Query(Criteria.where("_id").is(post.getId()).and("sale.exclusiveBuyerId").is(null)
+            .orOperator(
+                Criteria.where("sale.exclusiveHoldUntil").is(null),
+                Criteria.where("sale.exclusiveHoldUntil").lt(now),
+                Criteria.where("sale.exclusiveHoldBuyerId").is(buyer.getId())));
+        Update update = new Update()
+            .set("sale.exclusiveHoldBuyerId", buyer.getId())
+            .set("sale.exclusiveHoldUntil", now.plus(EXCLUSIVE_HOLD))
+            .unset("sale.exclusiveHoldSessionId");
+        if (mongoTemplate.updateFirst(query, update, Posts.class).getModifiedCount() == 0) {
+            throw new SaleException(HttpStatus.CONFLICT,
+                "Someone else is checking out the exclusive right now. Try again in about 30 minutes.");
+        }
+        // Starting again: close the buyer's earlier checkout so they can't pay twice
+        if (heldByThisBuyer && oldSession != null) {
+            expireQuietly(oldSession);
+        }
+    }
+
+    /** The buyer backed out of checking out the exclusive: free it for others now */
+    public void releaseExclusive(String postId, User buyer) {
+        Posts post = findPost(postId);
+        SaleListing listing = post.getSale();
+        if (listing == null || !buyer.getId().equals(listing.getExclusiveHoldBuyerId())) return;
+        if (listing.getExclusiveHoldSessionId() != null) {
+            expireQuietly(listing.getExclusiveHoldSessionId());
+        }
+        clearHold(postId, buyer.getId());
+    }
+
+    private void expireQuietly(String sessionId) {
+        try {
+            stripe.expireCheckout(sessionId);
+        } catch (StripeException e) {
+            // Already paid or expired; the webhook handles either
+            System.err.println("Stripe: couldn't expire checkout " + sessionId + ": " + e.getMessage());
+        }
+    }
+
+    private void clearHold(String postId, String buyerId) {
+        mongoTemplate.updateFirst(new Query(Criteria.where("_id").is(postId)
+                .and("sale.exclusiveHoldBuyerId").is(buyerId)),
+            new Update().unset("sale.exclusiveHoldBuyerId").unset("sale.exclusiveHoldUntil")
+                .unset("sale.exclusiveHoldSessionId"), Posts.class);
+    }
+
+    // ---- Webhook: payments, refunds, expired checkouts ----------------------
+
+    /**
+     * Records a paid checkout (from the webhook). For an exclusive it takes
+     * the post off sale; if someone else somehow got the exclusive first,
+     * this buyer is refunded in full.
+     */
+    public boolean recordSale(String sessionId, String paymentIntentId, Map<String, String> metadata,
+            String buyerName) {
+        boolean recorded = purchases.recordPaid(sessionId, paymentIntentId, metadata, buyerName, Instant.now());
+        if (!recorded || LicenseTier.parse(metadata.get("tier")) != LicenseTier.EXCLUSIVE) {
+            return recorded;
+        }
+        String postId = metadata.get("postId");
+        String buyerId = metadata.get("buyerId");
+        boolean sold = mongoTemplate.updateFirst(
+            new Query(Criteria.where("_id").is(postId).and("sale.exclusiveBuyerId").is(null)),
+            new Update().set("sale.exclusiveBuyerId", buyerId).set("price", 0.0)
+                .unset("sale.exclusiveHoldBuyerId").unset("sale.exclusiveHoldUntil")
+                .unset("sale.exclusiveHoldSessionId"),
+            Posts.class).getModifiedCount() > 0;
+        if (!sold) {
+            // Should never happen (the hold stops it), but never sell an exclusive twice
+            System.err.println("Selling: exclusive for post " + postId + " already sold; refunding " + paymentIntentId);
+            try {
+                stripe.refundInFull(paymentIntentId, "exclusive_already_sold");
+            } catch (StripeException e) {
+                System.err.println("Stripe: REFUND NEEDED BY HAND for " + paymentIntentId + ": " + e.getMessage());
+            }
+            if (metadata.get("buyerUserName") != null) {
+                notificationService.notify(metadata.get("buyerUserName"), postId, metadata.get("sellerUserName"),
+                    "Someone bought the exclusive for '" + metadata.get("postTitle")
+                        + "' just before you. You've been refunded in full.", NotificationsDTO.NotiType.POST);
+            }
+        }
+        return recorded;
+    }
+
+    /** A full refund (or lost dispute): access goes, and a refunded exclusive goes back on sale */
+    public int recordRefund(String paymentIntentId) {
+        List<PostPurchase> changed = purchases.markRefunded(paymentIntentId, Instant.now());
+        for (PostPurchase p : changed) {
+            if (LicenseTier.parse(p.getTier()) != LicenseTier.EXCLUSIVE) continue;
+            Posts post = postsRepository.findById(p.getPostId()).orElse(null);
+            if (post == null || post.getSale() == null || !p.getBuyerId().equals(post.getSale().getExclusiveBuyerId())) {
+                continue;
+            }
+            mongoTemplate.updateFirst(new Query(Criteria.where("_id").is(p.getPostId())
+                    .and("sale.exclusiveBuyerId").is(p.getBuyerId())),
+                new Update().unset("sale.exclusiveBuyerId").set("price", post.getSale().lowestPriceCents() / 100.0),
+                Posts.class);
+        }
+        return changed.size();
+    }
+
+    /** A checkout ran out of time unpaid: if it held the exclusive, free it */
+    public void checkoutExpired(String sessionId, Map<String, String> metadata) {
+        if (metadata == null || LicenseTier.parse(metadata.get("tier")) != LicenseTier.EXCLUSIVE) return;
+        mongoTemplate.updateFirst(new Query(Criteria.where("_id").is(metadata.get("postId"))
+                .and("sale.exclusiveHoldSessionId").is(sessionId)),
+            new Update().unset("sale.exclusiveHoldBuyerId").unset("sale.exclusiveHoldUntil")
+                .unset("sale.exclusiveHoldSessionId"), Posts.class);
+    }
+
+    // ---- Buyers: what they own, downloads -----------------------------------
+
+    public record Ownership(boolean author, List<String> tiers, List<String> files) { }
+
+    /** Which licences and files this user has for the post */
+    public Ownership ownership(String postId, User user) {
+        Posts post = postsRepository.findById(postId).orElse(null);
+        if (post != null && post.getAuthor() != null && user.getId().equals(post.getAuthor().getId())) {
+            List<String> files = post.getSale() == null ? List.of()
+                : filesFor(LicenseTier.EXCLUSIVE, post.getSale()).stream().map(Enum::name).toList();
+            return new Ownership(true, List.of(), files);
+        }
+        Set<LicenseTier> tiers = EnumSet.noneOf(LicenseTier.class);
+        Set<SaleFile> files = EnumSet.noneOf(SaleFile.class);
+        for (PostPurchase p : purchases.paidPurchases(user.getId(), postId)) {
+            LicenseTier tier = LicenseTier.parse(p.getTier());
+            if (tier != null) tiers.add(tier);
+            if (p.getMp3Key() != null) files.add(SaleFile.MP3);
+            if (p.getWavKey() != null) files.add(SaleFile.WAV);
+            if (p.getStemsKey() != null) files.add(SaleFile.STEMS);
+        }
+        return new Ownership(false, tiers.stream().map(Enum::name).toList(), files.stream().map(Enum::name).toList());
     }
 
     public record DownloadLink(String url, String fileName) { }
 
     /**
-     * A short-lived link to the paid file, for a buyer who owns the post or
-     * for its creator. Buyers get the post's current file, or the one they
-     * bought if the post has since been deleted.
+     * A short-lived link to one paid file, for its creator or a buyer whose
+     * licence includes it. Buyers get the file as it was when they bought it.
      */
-    public DownloadLink download(String postId, User user) {
+    public DownloadLink download(String postId, String fileName, User user) {
+        SaleFile file;
+        try {
+            file = fileName == null ? SaleFile.MP3 : SaleFile.valueOf(fileName.trim().toUpperCase());
+        } catch (IllegalArgumentException e) {
+            throw new SaleException(HttpStatus.BAD_REQUEST, "Unknown file.");
+        }
         Posts post = postsRepository.findById(postId).orElse(null);
-        String key;
-        String name;
+        String key = null;
+        String name = null;
         boolean isAuthor = post != null && post.getAuthor() != null && user.getId().equals(post.getAuthor().getId());
-        if (isAuthor && post.getDownloadKey() != null) {
-            key = post.getDownloadKey();
-            name = post.getDownloadFileName();
+        if (isAuthor && post.getSale() != null) {
+            SaleListing s = post.getSale();
+            switch (file) {
+                case MP3 -> { key = s.getMp3Key(); name = s.getMp3FileName(); }
+                case WAV -> { key = s.getWavKey(); name = s.getWavFileName(); }
+                case STEMS -> { key = s.getStemsKey(); name = s.getStemsFileName(); }
+            }
         } else {
-            PostPurchase bought = purchases.paidPurchase(user.getId(), postId)
-                .orElseThrow(() -> new SaleException(HttpStatus.FORBIDDEN, "Buy this post to download it."));
-            if (post != null && post.getDownloadKey() != null) {
-                key = post.getDownloadKey();
-                name = post.getDownloadFileName();
-            } else {
-                key = bought.getDownloadKey();
-                name = bought.getDownloadFileName();
+            List<PostPurchase> bought = purchases.paidPurchases(user.getId(), postId);
+            if (bought.isEmpty()) {
+                throw new SaleException(HttpStatus.FORBIDDEN, "Buy a licence to download this.");
+            }
+            for (PostPurchase p : bought) {
+                switch (file) {
+                    case MP3 -> { key = p.getMp3Key(); name = p.getMp3FileName(); }
+                    case WAV -> { key = p.getWavKey(); name = p.getWavFileName(); }
+                    case STEMS -> { key = p.getStemsKey(); name = p.getStemsFileName(); }
+                }
+                if (key != null) break;
+            }
+            if (key == null) {
+                throw new SaleException(HttpStatus.FORBIDDEN, "Your licence doesn't include that file.");
             }
         }
         if (key == null) {
             throw new SaleException(HttpStatus.NOT_FOUND, "There's no file to download.");
         }
         return new DownloadLink(s3Service.privateDownloadUrl(key, name, DOWNLOAD_LINK_LIFETIME), name);
+    }
+
+    /** A purchase whose licence this user may see: its buyer (while it's paid) or its seller */
+    public PostPurchase licenseFor(String purchaseId, User user) {
+        PostPurchase p = purchases.findById(purchaseId)
+            .orElseThrow(() -> new SaleException(HttpStatus.NOT_FOUND, "Licence not found."));
+        if (user.getId().equals(p.getSellerId())) return p;
+        if (!user.getId().equals(p.getBuyerId())) {
+            throw new SaleException(HttpStatus.NOT_FOUND, "Licence not found.");
+        }
+        if (!PostPurchase.PAID.equals(p.getStatus())) {
+            throw new SaleException(HttpStatus.FORBIDDEN, PostPurchase.REFUNDED.equals(p.getStatus())
+                ? "This purchase was refunded, so the licence no longer applies."
+                : "This licence is on hold while a payment dispute is open.");
+        }
+        return p;
     }
 
     private static String truncate(String value, int max) {

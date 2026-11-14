@@ -441,6 +441,16 @@ public class MongoIndexConfig implements CommandLineRunner {
         } catch (Exception e) {
             System.err.println("Error creating post purchase indexes: " + e.getMessage());
         }
+        try {
+            // One "not as described" report per buyer per post
+            mongoTemplate.indexOps("purchase_reports").ensureIndex(new Index()
+                .on("reporterId", org.springframework.data.domain.Sort.Direction.ASC)
+                .on("postId", org.springframework.data.domain.Sort.Direction.ASC)
+                .unique()
+                .named("reporter_post_idx"));
+        } catch (Exception e) {
+            System.err.println("Error creating purchase report indexes: " + e.getMessage());
+        }
     }
 
     private void createNotificationIndexes() {

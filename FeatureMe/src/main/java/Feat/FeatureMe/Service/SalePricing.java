@@ -29,7 +29,7 @@ public class SalePricing {
     public SalePricing(
             @Value("${payments.platform-fee-percent:15}") int platformFeePercent,
             @Value("${payments.min-price-cents:300}") long minPriceCents,
-            @Value("${payments.max-price-cents:50000}") long maxPriceCents,
+            @Value("${payments.max-price-cents:500000}") long maxPriceCents,
             // Stripe US: 2.9% + 30c, plus 1.5% for international cards. Sizing for the worst case.
             @Value("${payments.card-fee-percent:4.4}") BigDecimal cardFeePercent,
             @Value("${payments.card-fee-fixed-cents:30}") long cardFeeFixedCents) {

@@ -16,6 +16,11 @@ RUN mvn -q -e -B -DskipTests package
 FROM eclipse-temurin:21-jre
 WORKDIR /app
 
+# ffmpeg makes the previews and MP3s for posts that are for sale; curl is for the healthcheck
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg curl \
+    && rm -rf /var/lib/apt/lists/*
+
 ENV JAVA_OPTS=""
 ENV SERVER_PORT=8080
 EXPOSE 8080

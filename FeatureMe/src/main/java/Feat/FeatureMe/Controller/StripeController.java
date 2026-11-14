@@ -280,17 +280,27 @@ public class StripeController {
                         stripeUpdate(session.getCustomer(), "active", SubscriptionAccess.Access.GRANT,
                             new Update().set("stripeSubscriptionId", session.getSubscription()), "checkout completed " + session.getId());
                     } else if (session != null && isPostPurchase(session) && "paid".equals(session.getPaymentStatus())) {
-                        boolean recorded = postPurchaseService.recordPaid(session.getId(), session.getPaymentIntent(),
-                            session.getMetadata(), Instant.now());
-                        System.out.println("Stripe: post " + session.getMetadata().get("postId") + " bought by "
+                        String buyerName = session.getCustomerDetails() == null ? null
+                            : session.getCustomerDetails().getName();
+                        boolean recorded = sellingService.recordSale(session.getId(), session.getPaymentIntent(),
+                            session.getMetadata(), buyerName);
+                        System.out.println("Stripe: post " + session.getMetadata().get("postId") + " ("
+                            + session.getMetadata().get("tier") + ") bought by "
                             + session.getMetadata().get("buyerUserName") + (recorded ? "" : " (already recorded)"));
+                    }
+                }
+                // An unpaid checkout ran out of time: frees an exclusive it was holding
+                case "checkout.session.expired" -> {
+                    Session session = (Session) eventObject(event);
+                    if (session != null && isPostPurchase(session)) {
+                        sellingService.checkoutExpired(session.getId(), session.getMetadata());
                     }
                 }
                 // Paid posts: a full refund or an open chargeback takes the download away
                 case "charge.refunded" -> {
                     Charge charge = (Charge) eventObject(event);
                     if (charge != null && Boolean.TRUE.equals(charge.getRefunded())) {
-                        long changed = postPurchaseService.markRefunded(charge.getPaymentIntent(), Instant.now());
+                        int changed = sellingService.recordRefund(charge.getPaymentIntent());
                         if (changed > 0) System.out.println("Stripe: purchase refunded (" + charge.getPaymentIntent() + ")");
                     }
                 }
@@ -306,7 +316,7 @@ public class StripeController {
                     if (dispute != null && "won".equals(dispute.getStatus())) {
                         postPurchaseService.markDisputeWon(dispute.getPaymentIntent(), Instant.now());
                     } else if (dispute != null && "lost".equals(dispute.getStatus())) {
-                        postPurchaseService.markRefunded(dispute.getPaymentIntent(), Instant.now());
+                        sellingService.recordRefund(dispute.getPaymentIntent());
                     }
                 }
                 // A creator's Stripe account changed (only sent to the Connect endpoint)

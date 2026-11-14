@@ -4,6 +4,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.EnumSet;
+import java.util.Set;
 
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.domain.Sort;
@@ -17,6 +19,7 @@ import com.mongodb.client.result.UpdateResult;
 
 import Feat.FeatureMe.Dto.NotificationsDTO;
 import Feat.FeatureMe.Entity.PostPurchase;
+import Feat.FeatureMe.Entity.Posts;
 
 /**
  * Purchase records. Every write is a single atomic MongoDB update, and a
@@ -39,23 +42,31 @@ public class PostPurchaseService {
     }
 
     /**
-     * Records a paid checkout. Everything except the Stripe ids comes from the
-     * metadata the server put on the session when it was created, so nothing
-     * here is taken from the buyer.
+     * Records a paid checkout and counts the sale on the post. Everything
+     * except the Stripe ids and the buyer's name comes from the metadata the
+     * server put on the session when it was created, so nothing here is taken
+     * from the buyer.
      *
      * @return true if this call recorded it, false if it was already recorded
      */
-    public boolean recordPaid(String checkoutSessionId, String paymentIntentId, Map<String, String> metadata, Instant now) {
+    public boolean recordPaid(String checkoutSessionId, String paymentIntentId, Map<String, String> metadata,
+            String buyerName, Instant now) {
         Query query = new Query(Criteria.where("checkoutSessionId").is(checkoutSessionId));
         Update update = new Update()
             .setOnInsert("checkoutSessionId", checkoutSessionId)
             .setOnInsert("paymentIntentId", paymentIntentId)
             .setOnInsert("postId", metadata.get("postId"))
             .setOnInsert("postTitle", metadata.get("postTitle"))
-            .setOnInsert("downloadKey", metadata.get("downloadKey"))
-            .setOnInsert("downloadFileName", metadata.get("downloadFileName"))
+            .setOnInsert("tier", metadata.get("tier"))
+            .setOnInsert("mp3Key", metadata.get("mp3Key"))
+            .setOnInsert("mp3FileName", metadata.get("mp3FileName"))
+            .setOnInsert("wavKey", metadata.get("wavKey"))
+            .setOnInsert("wavFileName", metadata.get("wavFileName"))
+            .setOnInsert("stemsKey", metadata.get("stemsKey"))
+            .setOnInsert("stemsFileName", metadata.get("stemsFileName"))
             .setOnInsert("buyerId", metadata.get("buyerId"))
             .setOnInsert("buyerUserName", metadata.get("buyerUserName"))
+            .setOnInsert("buyerName", buyerName)
             .setOnInsert("sellerId", metadata.get("sellerId"))
             .setOnInsert("sellerUserName", metadata.get("sellerUserName"))
             .setOnInsert("sellerAccountId", metadata.get("sellerAccountId"))
@@ -76,19 +87,49 @@ public class PostPurchaseService {
             inserted = false;
         }
         if (inserted) {
+            changeSalesCount(metadata.get("postId"), 1);
             String seller = metadata.get("sellerUserName");
             String buyer = metadata.get("buyerUserName");
+            LicenseTier tier = LicenseTier.parse(metadata.get("tier"));
             if (seller != null && buyer != null) {
                 notificationService.notify(seller, metadata.get("postId"), buyer,
-                    buyer + " bought '" + metadata.get("postTitle") + "'", NotificationsDTO.NotiType.POST);
+                    buyer + " bought " + (tier == null ? "" : "the " + tier.displayName() + " of ")
+                        + "'" + metadata.get("postTitle") + "'", NotificationsDTO.NotiType.POST);
             }
         }
         return inserted;
     }
 
-    /** Refunds remove access. Returns how many purchases changed. */
-    public long markRefunded(String paymentIntentId, Instant now) {
-        return setStatus(paymentIntentId, List.of(PostPurchase.PAID, PostPurchase.DISPUTED), PostPurchase.REFUNDED, now);
+    /**
+     * Refunds remove access and take the sale off the post's count.
+     *
+     * @return the purchases this call changed (empty if they were already refunded)
+     */
+    public List<PostPurchase> markRefunded(String paymentIntentId, Instant now) {
+        if (paymentIntentId == null) return List.of();
+        List<String> from = List.of(PostPurchase.PAID, PostPurchase.DISPUTED);
+        List<PostPurchase> changed = new java.util.ArrayList<>();
+        for (PostPurchase p : mongoTemplate.find(new Query(Criteria.where("paymentIntentId").is(paymentIntentId)
+                .and("status").in(from)), PostPurchase.class)) {
+            // Conditional on the status, so a repeated refund event only counts once
+            long modified = mongoTemplate.updateFirst(
+                new Query(Criteria.where("_id").is(p.getId()).and("status").in(from)),
+                new Update().set("status", PostPurchase.REFUNDED).set("updatedAt", now),
+                PostPurchase.class).getModifiedCount();
+            if (modified > 0) {
+                changeSalesCount(p.getPostId(), -1);
+                p.setStatus(PostPurchase.REFUNDED);
+                changed.add(p);
+            }
+        }
+        return changed;
+    }
+
+    private void changeSalesCount(String postId, int by) {
+        if (postId == null) return;
+        Query query = new Query(Criteria.where("_id").is(postId));
+        if (by < 0) query.addCriteria(Criteria.where("salesCount").gt(0));
+        mongoTemplate.updateFirst(query, new Update().inc("salesCount", by), Posts.class);
     }
 
     /** A chargeback removes access while it's open */
@@ -109,11 +150,24 @@ public class PostPurchaseService {
             PostPurchase.class).getModifiedCount();
     }
 
-    /** The buyer's newest paid purchase of this post, if they have one */
-    public Optional<PostPurchase> paidPurchase(String buyerId, String postId) {
-        Query query = new Query(Criteria.where("buyerId").is(buyerId).and("postId").is(postId)
-            .and("status").is(PostPurchase.PAID)).with(Sort.by(Sort.Direction.DESC, "createdAt")).limit(1);
-        return Optional.ofNullable(mongoTemplate.findOne(query, PostPurchase.class));
+    /** The buyer's paid purchases of this post (one per licence bought) */
+    public List<PostPurchase> paidPurchases(String buyerId, String postId) {
+        return mongoTemplate.find(new Query(Criteria.where("buyerId").is(buyerId).and("postId").is(postId)
+            .and("status").is(PostPurchase.PAID)), PostPurchase.class);
+    }
+
+    /** The licences the buyer holds for this post */
+    public Set<LicenseTier> ownedTiers(String buyerId, String postId) {
+        Set<LicenseTier> tiers = EnumSet.noneOf(LicenseTier.class);
+        for (PostPurchase p : paidPurchases(buyerId, postId)) {
+            LicenseTier tier = LicenseTier.parse(p.getTier());
+            if (tier != null) tiers.add(tier);
+        }
+        return tiers;
+    }
+
+    public Optional<PostPurchase> findById(String purchaseId) {
+        return Optional.ofNullable(mongoTemplate.findById(purchaseId, PostPurchase.class));
     }
 
     /** What a buyer has bought, newest first (refunded ones are left out) */
@@ -130,6 +184,12 @@ public class PostPurchaseService {
         Query query = new Query(Criteria.where("buyerId").is(buyerId).and("postId").in(postIds)
             .and("status").is(PostPurchase.PAID));
         return mongoTemplate.findDistinct(query, "postId", PostPurchase.class, String.class);
+    }
+
+    /** A creator's sales, newest first (refunded ones included, marked as such) */
+    public List<PostPurchase> recentSales(String sellerId, int page, int size) {
+        return mongoTemplate.find(new Query(Criteria.where("sellerId").is(sellerId))
+            .with(Sort.by(Sort.Direction.DESC, "createdAt")).skip((long) page * size).limit(size), PostPurchase.class);
     }
 
     /** A creator's sales: count and their share, in cents */

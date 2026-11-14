@@ -148,6 +148,12 @@
 			<version>5.1.0</version>
 		</dependency>
 		<dependency>
+			<!-- Licence PDFs for paid posts -->
+			<groupId>org.apache.pdfbox</groupId>
+			<artifactId>pdfbox</artifactId>
+			<version>3.0.5</version>
+		</dependency>
+		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-websocket</artifactId>
 		</dependency>

@@ -1,21 +1,26 @@
 package Feat.FeatureMe.Controller;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.multipart.MultipartFile;
 
 import Feat.FeatureMe.Entity.PostPurchase;
 import Feat.FeatureMe.Entity.Posts;
@@ -24,14 +29,15 @@ import Feat.FeatureMe.Service.PostDownloadService;
 import Feat.FeatureMe.Service.PostPurchaseService;
 import Feat.FeatureMe.Service.PostsService;
 import Feat.FeatureMe.Service.SaleException;
-import Feat.FeatureMe.Service.SalePricing;
+import Feat.FeatureMe.Service.LicensePdf;
+import Feat.FeatureMe.Service.PurchaseReportService;
 import Feat.FeatureMe.Service.SellingService;
 import Feat.FeatureMe.Service.UserService;
 import Feat.FeatureMe.config.AuthUtils;
 
 /**
- * Buying and selling posts. Everything here needs a login except the price
- * quote. Purchases are recorded by the Stripe webhook (StripeController), not
+ * Buying and selling licences for posts. Everything here needs a login
+ * except the listing (quote). Purchases are recorded by the Stripe webhook (StripeController), not
  * here.
  */
 @RestController
@@ -43,14 +49,22 @@ public class PurchaseController {
     private final UserService userService;
     private final PostDownloadService postDownloadService;
     private final PostsService postsService;
+    private final PurchaseReportService reports;
 
     public PurchaseController(SellingService selling, PostPurchaseService purchases, UserService userService,
-            PostDownloadService postDownloadService, PostsService postsService) {
+            PostDownloadService postDownloadService, PostsService postsService, PurchaseReportService reports) {
+        this.reports = reports;
         this.selling = selling;
         this.purchases = purchases;
         this.userService = userService;
         this.postDownloadService = postDownloadService;
         this.postsService = postsService;
+    }
+
+    private User currentUserOrNull() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (!AuthUtils.isLoggedIn(authentication)) return null;
+        return userService.findByUsernameOrEmail(authentication.getName()).orElse(null);
     }
 
     private User currentUser() {
@@ -79,29 +93,50 @@ public class PurchaseController {
         return Map.of("url", selling.dashboardLink(currentUser()));
     }
 
-    /** Sets or changes the price of your own post (0 stops selling it), optionally with a new download file */
+    /** Changes which licences are on sale and their prices, e.g. {"prices": {"BASIC": 25, "EXCLUSIVE": 0}} */
     @PutMapping("/posts/{postId}/listing")
-    public Map<String, Object> updateListing(@PathVariable String postId, @RequestParam double price,
-            @RequestPart(value = "download", required = false) MultipartFile download) {
-        Posts post = selling.updateListing(postId, price, download, currentUser());
-        return Map.of("price", post.getPriceCents() / 100.0, "forSale", post.isForSale(),
-            "downloadFileName", post.getDownloadFileName() == null ? "" : post.getDownloadFileName());
+    public Map<String, Object> updateListing(@PathVariable String postId, @RequestBody ListingUpdate body) {
+        Posts post = selling.updateListing(postId, body == null ? null : body.prices(), currentUser());
+        return Map.of("price", post.getPrice(), "saleStatus", String.valueOf(post.saleStatus()));
     }
+
+    public record ListingUpdate(Map<String, Double> prices) { }
+
+    /** Recent sales for the Selling page */
+    @GetMapping("/seller/sales")
+    public List<SaleSummary> sales(@RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        int safeSize = Math.max(1, Math.min(size, 50));
+        return purchases.recentSales(currentUser().getId(), Math.max(0, page), safeSize).stream()
+            .map(p -> new SaleSummary(p.getId(), p.getPostId(), p.getPostTitle(), p.getTier(), p.getSellerCents(),
+                p.getStatus(), p.getCreatedAt() == null ? null : p.getCreatedAt().toString(), p.getBuyerUserName()))
+            .toList();
+    }
+
+    public record SaleSummary(String purchaseId, String postId, String title, String tier, long sellerCents,
+            String status, String soldAt, String buyerUserName) { }
 
     // ---- Buyers ------------------------------------------------------------
 
-    /** What the buyer will pay (public) */
+    /** The licences on sale and what each costs (public) */
     @GetMapping("/quote/{postId}")
-    public SalePricing.Quote quote(@PathVariable String postId) {
-        return selling.quote(postId);
+    public SellingService.ListingView quote(@PathVariable String postId) {
+        return selling.listing(postId, currentUserOrNull());
     }
 
     @PostMapping("/checkout/{postId}")
-    public Map<String, String> checkout(@PathVariable String postId) {
-        return Map.of("url", selling.checkout(postId, currentUser()));
+    public Map<String, String> checkout(@PathVariable String postId, @RequestParam String tier) {
+        return Map.of("url", selling.checkout(postId, tier, currentUser()));
     }
 
-    /** Which of these posts (comma-separated ids, up to 100) you own */
+    /** The buyer backed out of checkout: frees an exclusive they were holding */
+    @PostMapping("/checkout/{postId}/release")
+    public Map<String, Boolean> release(@PathVariable String postId) {
+        selling.releaseExclusive(postId, currentUser());
+        return Map.of("released", true);
+    }
+
+    /** Which of these posts (comma-separated ids, up to 100) you own a licence for */
     @GetMapping("/owned")
     public List<String> owned(@RequestParam String ids) {
         List<String> postIds = Arrays.stream(ids.split(",")).map(String::trim).filter(s -> !s.isEmpty())
@@ -110,8 +145,14 @@ public class PurchaseController {
         return purchases.ownedPostIds(currentUser().getId(), postIds);
     }
 
-    public record PurchaseSummary(String postId, String title, long priceCents, String status, String purchasedAt,
-            String sellerUserName) { }
+    /** The licences and files you have for one post */
+    @GetMapping("/owned/{postId}")
+    public SellingService.Ownership ownership(@PathVariable String postId) {
+        return selling.ownership(postId, currentUser());
+    }
+
+    public record PurchaseSummary(String purchaseId, String postId, String title, String tier, long priceCents,
+            String status, String purchasedAt, String sellerUserName, List<String> files) { }
 
     /** Your purchases, newest first */
     @GetMapping("/mine")
@@ -123,15 +164,20 @@ public class PurchaseController {
     }
 
     private static PurchaseSummary summary(PostPurchase p) {
-        return new PurchaseSummary(p.getPostId(), p.getPostTitle(), p.getPriceCents(), p.getStatus(),
-            p.getCreatedAt() == null ? null : p.getCreatedAt().toString(), p.getSellerUserName());
+        List<String> files = new java.util.ArrayList<>();
+        if (p.getMp3Key() != null) files.add("MP3");
+        if (p.getWavKey() != null) files.add("WAV");
+        if (p.getStemsKey() != null) files.add("STEMS");
+        return new PurchaseSummary(p.getId(), p.getPostId(), p.getPostTitle(), p.getTier(), p.getPriceCents(),
+            p.getStatus(), p.getCreatedAt() == null ? null : p.getCreatedAt().toString(), p.getSellerUserName(), files);
     }
 
-    /** A 5-minute link to the paid file, for its buyer or its creator */
+    /** A 5-minute link to one paid file (MP3, WAV or STEMS), for a buyer whose licence includes it or the creator */
     @GetMapping("/download/{postId}")
-    public SellingService.DownloadLink download(@PathVariable String postId) {
+    public SellingService.DownloadLink download(@PathVariable String postId,
+            @RequestParam(defaultValue = "MP3") String file) {
         User user = currentUser();
-        SellingService.DownloadLink link = selling.download(postId, user);
+        SellingService.DownloadLink link = selling.download(postId, file, user);
         try {
             postDownloadService.createDownload(postId, user.getId(), user.getUserName());
             postsService.incrementTotalDownloads(postId);
@@ -140,5 +186,29 @@ public class PurchaseController {
             System.err.println("Couldn't record download of " + postId + ": " + e.getMessage());
         }
         return link;
+    }
+
+    /** The licence for one purchase, as a PDF (its buyer or seller) */
+    @GetMapping("/license/{purchaseId}")
+    public ResponseEntity<byte[]> license(@PathVariable String purchaseId) throws IOException {
+        PostPurchase p = selling.licenseFor(purchaseId, currentUser());
+        byte[] pdf = LicensePdf.render(p);
+        String name = SellingService.baseName(p.getPostTitle(), "beat") + " - licence.pdf";
+        return ResponseEntity.ok()
+            .contentType(MediaType.APPLICATION_PDF)
+            .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                .filename(name, StandardCharsets.UTF_8).build().toString())
+            .header(HttpHeaders.CACHE_CONTROL, "private, no-store")
+            .body(pdf);
+    }
+
+    public record ReportRequest(String reason, String details) { }
+
+    /** "Not as described": a buyer reporting what they bought */
+    @PostMapping("/report/{postId}")
+    public Map<String, Boolean> report(@PathVariable String postId, @RequestBody ReportRequest body) {
+        reports.report(postId, body == null ? null : body.reason(), body == null ? null : body.details(),
+            currentUser());
+        return Map.of("reported", true);
     }
 }

@@ -39,6 +39,7 @@ import Feat.FeatureMe.Service.PostLikeService;
 import Feat.FeatureMe.Service.S3Service;
 import Feat.FeatureMe.Service.UserService;
 import Feat.FeatureMe.Service.FileUploadService;
+import Feat.FeatureMe.Service.SaleException;
 import Feat.FeatureMe.Service.SellingService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -66,11 +67,14 @@ public class PostsController {
     }
     
     // Create a post with a file upload. The "post" part contains the post's JSON data,
-    // while the "file" part is the uploaded song file.
+    // while the "file" part is the uploaded song file. For a post that's for sale, the
+    // "listing" part has the licence prices ({"prices": {"BASIC": 25, ...}, "preview": "FULL"|"CLIP"}),
+    // "file" is the master (WAV or MP3) and "stems" is an optional ZIP.
     @PostMapping(path ="/create")
     public PostsDTO createPost(@RequestPart("post") String postJson,
                             @RequestPart("file") MultipartFile file,
-                            @RequestPart(value = "download", required = false) MultipartFile download) throws IOException {
+                            @RequestPart(value = "listing", required = false) String listingJson,
+                            @RequestPart(value = "stems", required = false) MultipartFile stems) throws IOException {
                     
         // Get the authenticated user
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
@@ -81,31 +85,40 @@ public class PostsController {
         String email = authentication.getName();
         User user = userService.findByUsernameOrEmail(email)
             .orElseThrow(() -> new RuntimeException("User not found"));
-        // Validate file type and size based on user role
-        //validateFileTypeForUser(file, user);
-        fileUploadService.validateFileForUserByCategory(file, user, "audio"); // Role-based size limits and file types
 
-        // Parse the post first so a bad price fails before anything is uploaded
         ObjectMapper mapper = new ObjectMapper();
         Posts posts = mapper.readValue(postJson, Posts.class);
+        boolean forSale = listingJson != null && !listingJson.isBlank();
 
-        // For sale: checks the price and payout setup, and uploads the paid file privately.
-        // "file" stays the public track everyone can play (the preview).
-        sellingService.prepareListing(posts, posts.getPrice(), download, user);
-        
-        // Upload file to S3 bucket with unique filename and folder organization
-        String keyName = fileUploadService.generateUniqueFilenameWithFolder(file, "audio/posts");
-        File tempFile = File.createTempFile("temp", null);
-        file.transferTo(tempFile);
-        String filePath = tempFile.getAbsolutePath();
-        
-        // Upload the file and get its S3 URL
-        String s3Url = s3Service.uploadFile(keyName, filePath);
-        tempFile.delete();
-        
-        // Set the S3 URL (e.g., to the "music" field) in the Posts entity
-        posts.setMusic(s3Url);
-        
+        File publicAudio;
+        String publicName;
+        if (forSale) {
+            // Checks the licences and payout setup, makes the preview and buyers' MP3 from the
+            // master, and uploads the paid files privately. Selling has its own file limits.
+            SellingService.ListingRequest listing;
+            try {
+                listing = mapper.readValue(listingJson, SellingService.ListingRequest.class);
+            } catch (IOException e) {
+                throw new SaleException(HttpStatus.BAD_REQUEST, "The licence details couldn't be read.");
+            }
+            publicAudio = sellingService.prepareListing(posts, listing, file, stems, user).preview().toFile();
+            publicName = "preview.mp3";
+        } else {
+            fileUploadService.validateFileForUserByCategory(file, user, "audio"); // Role-based size limits and file types
+            publicAudio = File.createTempFile("temp", null);
+            file.transferTo(publicAudio);
+            publicName = file.getOriginalFilename();
+        }
+
+        // Upload the public track to S3 with a unique filename and folder organization
+        String keyName;
+        try {
+            keyName = fileUploadService.generateUniqueFilenameWithFolder(publicName, "audio/posts");
+            posts.setMusic(s3Service.uploadFile(keyName, publicAudio.getAbsolutePath()));
+        } finally {
+            publicAudio.delete();
+        }
+
         // Create the post and return the DTO
         Posts createdPost = postsService.createPost(user.getId(), posts);
         return postsService.getPostById(createdPost.getId());
