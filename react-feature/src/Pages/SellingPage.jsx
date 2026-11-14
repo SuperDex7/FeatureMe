@@ -2,20 +2,22 @@ import { useEffect, useState } from "react";
 import Header from "../Components/Header";
 import Footer from "../Components/Footer";
 import Icon from "../Components/ui/Icon";
-import { formatCents, getPayoutDashboard, getSellerStatus, saleError, startPayoutSetup } from "../services/SalesService";
+import { formatCents, getMySales, getPayoutDashboard, getSellerStatus, saleError, startPayoutSetup } from "../services/SalesService";
 import "../Styling/SalesPages.css";
 
 const STEPS = [
   { title: "Set up payouts", text: "Stripe asks for your details and bank account. It takes a few minutes, and FeatureMe never sees your bank details." },
-  { title: "Choose Sell it on a post", text: "Set your price and add the file buyers get, like the untagged WAV or stems." },
-  { title: "Get paid", text: "Each sale goes straight to your Stripe account, and Stripe pays it out to your bank." },
+  { title: "Choose Sell licences on a post", text: "Upload the full-quality WAV, add stems if you have them, and price each licence: Basic, Premium, Stems and Exclusive." },
+  { title: "Get paid", text: "Each sale goes to your Stripe account and is paid out to your bank after a short hold." },
 ];
+const TIER_NAMES = { BASIC: "Basic lease", PREMIUM: "Premium lease", STEMS: "Stems lease", EXCLUSIVE: "Exclusive rights" };
 
 function SellingPage() {
   const [status, setStatus] = useState(null);
   const [state, setState] = useState("loading"); // loading | ready | error
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const [sales, setSales] = useState([]);
 
   const params = new URLSearchParams(window.location.search);
   const returned = params.has("done");
@@ -24,7 +26,11 @@ function SellingPage() {
   const load = () => {
     setState("loading");
     getSellerStatus()
-      .then((data) => { setStatus(data); setState("ready"); })
+      .then((data) => {
+        setStatus(data);
+        setState("ready");
+        if (data.connected) getMySales(0, 10).then(setSales).catch(() => setSales([]));
+      })
       .catch(() => setState("error"));
   };
 
@@ -57,7 +63,7 @@ function SellingPage() {
         <div className="fm-sales">
           <header className="fm-sales__intro">
             <h1 className="fm-sales__title">Selling</h1>
-            <p className="fm-sales__subtitle">Sell downloads of your beats and tracks. You set the price and keep {100 - fee}% of it.</p>
+            <p className="fm-sales__subtitle">Sell licences for your beats and tracks. You set the prices and keep {100 - fee}% of each.</p>
           </header>
 
           {state === "loading" && <div className="fm-card fm-sales__card"><p className="fm-sales__muted">{expired ? "Opening Stripe…" : "Loading…"}</p></div>}
@@ -82,6 +88,9 @@ function SellingPage() {
                     <div><strong>{status.sales}</strong><span>{status.sales === 1 ? "sale" : "sales"}</span></div>
                     <div><strong>{formatCents(status.earnedCents)}</strong><span>earned</span></div>
                   </div>
+                  <p className="fm-sales__muted">
+                    Money from each sale is held for {status.payoutDelayDays ?? 7} days before Stripe pays it out, so a refund for a bad file can still come out of the sale.
+                  </p>
                   <div className="fm-sales__actions">
                     <a href="/create-post" className="fm-btn fm-btn--primary">Sell a new post</a>
                     <button type="button" className="fm-btn fm-btn--secondary" onClick={() => openStripe(getPayoutDashboard)} disabled={busy}>
@@ -111,6 +120,28 @@ function SellingPage() {
             </section>
           )}
 
+          {sales.length > 0 && (
+            <section className="fm-card fm-sales__card" aria-labelledby="fm-sales-recent">
+              <h2 id="fm-sales-recent" className="fm-sales__card-title"><Icon name="tag" />Recent sales</h2>
+              <ul className="fm-sales__list">
+                {sales.map((sale) => (
+                  <li key={sale.purchaseId} className="fm-sales__item">
+                    <span className="fm-sales__item-meta">
+                      <a href={`/post/${sale.postId}`} className="fm-sales__item-title">{sale.title || "Untitled"}</a>
+                      <span className="fm-sales__muted">
+                        {TIER_NAMES[sale.tier] || "Licence"} · {sale.buyerUserName}
+                        {sale.soldAt && ` · ${new Date(sale.soldAt).toLocaleDateString()}`}
+                        {sale.status === "REFUNDED" && " · Refunded"}
+                        {sale.status === "DISPUTED" && " · Disputed"}
+                      </span>
+                    </span>
+                    <strong className={sale.status === "PAID" ? "" : "fm-sales__muted"}>{formatCents(sale.sellerCents)}</strong>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
           <section className="fm-card fm-sales__card" aria-labelledby="fm-sales-how">
             <h2 id="fm-sales-how" className="fm-sales__card-title">How it works</h2>
             <ol className="fm-sales__steps">
@@ -119,7 +150,7 @@ function SellingPage() {
               ))}
             </ol>
             <p className="fm-sales__muted">
-              On a {formatCents(1000)} sale you get {formatCents(1000 - (1000 * fee) / 100)}. Buyers pay a small service fee on top that covers card processing, so it never comes out of your share.
+              On a {formatCents(5000)} licence you get {formatCents(5000 - (5000 * fee) / 100)}. Buyers pay a small service fee on top that covers card processing, so it never comes out of your share. Every buyer gets a licence PDF with the terms.
             </p>
           </section>
         </div>

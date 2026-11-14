@@ -2,10 +2,11 @@ import { useEffect, useState } from "react";
 import Header from "../Components/Header";
 import Footer from "../Components/Footer";
 import Icon from "../Components/ui/Icon";
-import { downloadPurchase, formatCents, getMyPurchases, saleError } from "../services/SalesService";
+import { FILE_LABELS, downloadLicense, downloadPurchase, formatCents, getMyPurchases, saleError } from "../services/SalesService";
 import "../Styling/SalesPages.css";
 
 const PAGE_SIZE = 20;
+const TIER_NAMES = { BASIC: "Basic lease", PREMIUM: "Premium lease", STEMS: "Stems lease", EXCLUSIVE: "Exclusive rights" };
 
 function PurchasesPage() {
   const [items, setItems] = useState([]);
@@ -29,11 +30,12 @@ function PurchasesPage() {
 
   useEffect(() => { load(0); }, []);
 
-  const download = async (postId) => {
-    setDownloading(postId);
+  // key identifies the button that's busy
+  const run = async (key, action) => {
+    setDownloading(key);
     setError(null);
     try {
-      await downloadPurchase(postId);
+      await action();
     } catch (err) {
       setError(saleError(err, "Couldn't start the download. Try again."));
     } finally {
@@ -48,7 +50,7 @@ function PurchasesPage() {
         <div className="fm-sales">
           <header className="fm-sales__intro">
             <h1 className="fm-sales__title">Purchases</h1>
-            <p className="fm-sales__subtitle">Everything you&apos;ve bought. Download it again any time.</p>
+            <p className="fm-sales__subtitle">Your licences and files. Download them again any time.</p>
           </header>
 
           {error && <p className="fm-field__error" role="alert">{error}</p>}
@@ -67,22 +69,41 @@ function PurchasesPage() {
           ) : (
             <ul className="fm-sales__list">
               {items.map((item) => (
-                <li key={`${item.postId}-${item.purchasedAt}`} className="fm-card fm-sales__item">
+                <li key={item.purchaseId} className="fm-card fm-sales__item fm-sales__item--purchase">
                   <span className="fm-sales__item-icon"><Icon name="music" /></span>
                   <span className="fm-sales__item-meta">
                     <a href={`/post/${item.postId}`} className="fm-sales__item-title">{item.title || "Untitled"}</a>
                     <span className="fm-sales__muted">
-                      by {item.sellerUserName} · {formatCents(item.priceCents)}
+                      {TIER_NAMES[item.tier] || "Licence"} · by {item.sellerUserName} · {formatCents(item.priceCents)}
                       {item.purchasedAt && ` · ${new Date(item.purchasedAt).toLocaleDateString()}`}
                     </span>
                   </span>
                   {item.status === "DISPUTED" ? (
                     <span className="fm-sales__muted">On hold while a payment dispute is open</span>
                   ) : (
-                    <button type="button" className="fm-btn fm-btn--secondary" onClick={() => download(item.postId)} disabled={downloading === item.postId}>
-                      <Icon name="download" size={18} />
-                      {downloading === item.postId ? "Starting…" : "Download"}
-                    </button>
+                    <span className="fm-sales__item-actions">
+                      {(item.files || []).map((file) => (
+                        <button
+                          key={file}
+                          type="button"
+                          className="fm-btn fm-btn--secondary"
+                          onClick={() => run(`${item.purchaseId}-${file}`, () => downloadPurchase(item.postId, file))}
+                          disabled={downloading === `${item.purchaseId}-${file}`}
+                        >
+                          <Icon name="download" size={18} />
+                          {downloading === `${item.purchaseId}-${file}` ? "Starting…" : FILE_LABELS[file] || file}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        className="fm-btn fm-btn--secondary"
+                        onClick={() => run(`${item.purchaseId}-license`, () => downloadLicense(item.purchaseId, item.title))}
+                        disabled={downloading === `${item.purchaseId}-license`}
+                      >
+                        <Icon name="file" size={18} />
+                        {downloading === `${item.purchaseId}-license` ? "Starting…" : "Licence"}
+                      </button>
+                    </span>
                   )}
                 </li>
               ))}

@@ -20,8 +20,17 @@ const UPLOAD_RULES = {
   USER: { extensions: ["mp3"], maxMB: 15, accept: ".mp3,audio/mpeg", label: "MP3, up to 15 MB" },
 };
 
-// The file buyers get when a post is for sale. The server checks this too.
-const SALE_FILE = { extensions: ["mp3", "wav", "zip"], maxMB: 100, accept: ".mp3,.wav,.zip,audio/mpeg,audio/wav,application/zip" };
+// Selling: one master upload on any plan (the server makes the preview and MP3 from it), plus optional stems.
+const SALE_MASTER = { extensions: ["wav", "mp3"], maxMB: 150, accept: ".wav,.mp3,audio/wav,audio/mpeg", label: "WAV (best) or MP3, up to 150 MB", sizeNote: "Songs for sale can be up to 150 MB." };
+const STEMS_FILE = { maxMB: 250 };
+
+// Licences a creator can sell, cheapest first. The server holds the full terms.
+const TIERS = [
+  { id: "BASIC", name: "Basic lease", files: "MP3", detail: "Up to 50,000 streams", price: "25", on: true },
+  { id: "PREMIUM", name: "Premium lease", files: "MP3 + WAV", detail: "Up to 500,000 streams, radio", price: "50", on: true, needsWav: true },
+  { id: "STEMS", name: "Stems lease", files: "MP3 + WAV + stems", detail: "Up to 1,000,000 streams", price: "100", on: false, needsWav: true, needsStems: true },
+  { id: "EXCLUSIVE", name: "Exclusive rights", files: "Every file you upload", detail: "Unlimited use. The beat comes off sale.", price: "500", on: true },
+];
 
 function formatSize(bytes) {
   return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
@@ -35,7 +44,7 @@ function checkFile(file, rules) {
       : "Free accounts can upload MP3 files. Get Plus to upload WAV.";
   }
   if (file.size > rules.maxMB * 1024 * 1024) {
-    return `That file is ${formatSize(file.size)}. The limit on your plan is ${rules.maxMB} MB.`;
+    return `That file is ${formatSize(file.size)}. ${rules.sizeNote || `The limit on your plan is ${rules.maxMB} MB.`}`;
   }
   return null;
 }
@@ -50,8 +59,9 @@ function CreatePost() {
   const [downloadMode, setDownloadMode] = useState("none");
   const freeDownload = downloadMode === "free";
   const selling = downloadMode === "sell";
-  const [price, setPrice] = useState("");
-  const [saleFile, setSaleFile] = useState(null);
+  const [tiers, setTiers] = useState(() => Object.fromEntries(TIERS.map((t) => [t.id, { on: t.on, price: t.price }])));
+  const [preview, setPreview] = useState("FULL"); // FULL | CLIP
+  const [stems, setStems] = useState(null);
   const [seller, setSeller] = useState(null); // payout setup; null while loading or unavailable
   const [file, setFile] = useState(null);
   const [dragging, setDragging] = useState(false);
@@ -61,7 +71,7 @@ function CreatePost() {
   const [submitError, setSubmitError] = useState(null);
 
   const fileInputRef = useRef(null);
-  const saleFileInputRef = useRef(null);
+  const stemsInputRef = useRef(null);
   const saleRef = useRef(null);
   const titleRef = useRef(null);
   const trackRef = useRef(null);
@@ -74,28 +84,39 @@ function CreatePost() {
   }, []);
 
   const minPrice = (seller?.minPriceCents ?? 300) / 100;
-  const maxPrice = (seller?.maxPriceCents ?? 50000) / 100;
+  const maxPrice = (seller?.maxPriceCents ?? 500000) / 100;
   const feePercent = seller?.platformFeePercent ?? 15;
-  const priceCents = Math.round(Number(price) * 100);
-  const priceValid = price !== "" && Number.isFinite(Number(price)) && priceCents >= minPrice * 100 && priceCents <= maxPrice * 100;
-  const yourShare = priceValid ? priceCents - Math.round((priceCents * feePercent) / 100) : 0;
-
-  const chooseSaleFile = (picked) => {
-    if (!picked) return;
-    const extension = picked.name.includes(".") ? picked.name.split(".").pop().toLowerCase() : "";
-    if (!SALE_FILE.extensions.includes(extension)) {
-      setErrors((prev) => ({ ...prev, sale: "The download must be an MP3, WAV or ZIP file." }));
-      return;
-    }
-    if (picked.size > SALE_FILE.maxMB * 1024 * 1024) {
-      setErrors((prev) => ({ ...prev, sale: `That file is ${formatSize(picked.size)}. Downloads can be up to ${SALE_FILE.maxMB} MB.` }));
-      return;
-    }
-    setSaleFile(picked);
+  const isWavMaster = Boolean(file && /\.wav$/i.test(file.name));
+  const tierRows = TIERS.map((t) => {
+    const state = tiers[t.id];
+    const cents = Math.round(Number(state.price) * 100);
+    const valid = state.price !== "" && Number.isFinite(Number(state.price)) && cents >= minPrice * 100 && cents <= maxPrice * 100;
+    const blocked = (t.needsWav && file && !isWavMaster) ? "Needs a WAV upload" : null;
+    return { ...t, ...state, cents, valid, blocked, active: state.on && !blocked, share: valid ? cents - Math.round((cents * feePercent) / 100) : 0 };
+  });
+  const activeTiers = tierRows.filter((t) => t.active);
+  const lowestCents = activeTiers.filter((t) => t.valid).reduce((min, t) => Math.min(min, t.cents), Infinity);
+  const stemsNeeded = activeTiers.some((t) => t.needsStems);
+  const setTier = (id, change) => {
+    setTiers((prev) => ({ ...prev, [id]: { ...prev[id], ...change } }));
     clearError("sale");
   };
 
-  const rules = UPLOAD_RULES[currentUser?.role] || UPLOAD_RULES.USER;
+  const chooseStems = (picked) => {
+    if (!picked) return;
+    if (!/\.zip$/i.test(picked.name)) {
+      setErrors((prev) => ({ ...prev, sale: "Stems must be a ZIP file." }));
+      return;
+    }
+    if (picked.size > STEMS_FILE.maxMB * 1024 * 1024) {
+      setErrors((prev) => ({ ...prev, sale: `That ZIP is ${formatSize(picked.size)}. Stems can be up to ${STEMS_FILE.maxMB} MB.` }));
+      return;
+    }
+    setStems(picked);
+    clearError("sale");
+  };
+
+  const rules = selling ? SALE_MASTER : (UPLOAD_RULES[currentUser?.role] || UPLOAD_RULES.USER);
   const isPlus = currentUser?.role === "USERPLUS";
   const previewUrl = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
   useEffect(() => () => { if (previewUrl) URL.revokeObjectURL(previewUrl); }, [previewUrl]);
@@ -150,8 +171,9 @@ function CreatePost() {
   if (!title.trim()) missing.push("Give it a title");
   if (tags.length === 0) missing.push("Pick at least one tag");
   if (selling && !seller?.ready) missing.push("Set up payouts to sell");
-  else if (selling && !priceValid) missing.push("Set a price");
-  else if (selling && !saleFile) missing.push("Add the file buyers get");
+  else if (selling && activeTiers.length === 0) missing.push("Pick a licence to sell");
+  else if (selling && activeTiers.some((t) => !t.valid)) missing.push("Fix the licence prices");
+  else if (selling && stemsNeeded && !stems) missing.push("Add the stems ZIP");
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -159,12 +181,14 @@ function CreatePost() {
 
     const nextErrors = {};
     if (!file) nextErrors.file = "Add an audio file to post.";
+    else if (checkFile(file, rules)) nextErrors.file = checkFile(file, rules); // e.g. switched away from selling
     if (!title.trim()) nextErrors.title = "Give your track a title.";
     if (tags.length === 0) nextErrors.tags = "Pick at least one tag so people can find it.";
     if (selling) {
       if (!seller?.ready) nextErrors.sale = "Set up payouts before selling, or choose another download option.";
-      else if (!priceValid) nextErrors.sale = `Set a price between ${formatCents(minPrice * 100)} and ${formatCents(maxPrice * 100)}.`;
-      else if (!saleFile) nextErrors.sale = "Add the file buyers will download.";
+      else if (activeTiers.length === 0) nextErrors.sale = "Pick at least one licence to sell.";
+      else if (activeTiers.some((t) => !t.valid)) nextErrors.sale = `Licence prices must be between ${formatCents(minPrice * 100)} and ${formatCents(maxPrice * 100)}.`;
+      else if (stemsNeeded && !stems) nextErrors.sale = "Add the stems ZIP for the Stems lease, or untick it.";
     }
     setErrors(nextErrors);
     if (nextErrors.file) { trackRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
@@ -180,10 +204,16 @@ function CreatePost() {
       genre: tags,
       music: "",
       freeDownload,
-      price: selling ? priceCents / 100 : 0,
     }));
     formData.append("file", file);
-    if (selling) formData.append("download", saleFile);
+    if (selling) {
+      formData.append("listing", JSON.stringify({
+        prices: Object.fromEntries(activeTiers.map((t) => [t.id, t.cents / 100])),
+        preview,
+      }));
+      // Stems go to the Stems lease and the exclusive
+      if (stems && (stemsNeeded || activeTiers.some((t) => t.id === "EXCLUSIVE"))) formData.append("stems", stems);
+    }
 
     setSubmitting(true);
     setSubmitError(null);
@@ -260,7 +290,13 @@ function CreatePost() {
                   </button>
                 )}
                 {errors.file && <p id="fm-create-file-error" className="fm-field__error" role="alert">{errors.file}</p>}
-                {currentUser && !isPlus && (
+                {selling && (
+                  <p className="fm-create__note">
+                    <Icon name="info" size={18} />
+                    <span>Upload the full-quality song. We make the public preview and the MP3 buyers get from it, so what people hear is what they buy.</span>
+                  </p>
+                )}
+                {currentUser && !isPlus && !selling && (
                   <p className="fm-create__upsell">
                     <PlusBadge size={16} />
                     <span>Want WAV uploads and files up to 90 MB? <a href="/subscription">Get Plus</a></span>
@@ -371,7 +407,7 @@ function CreatePost() {
                   {[
                     { value: "none", title: "Stream only", text: "People can play it, but not download it." },
                     { value: "free", title: "Free download", text: "Anyone can download this track from the player." },
-                    { value: "sell", title: "Sell it", text: "People buy a download. You set the price." },
+                    { value: "sell", title: "Sell licences", text: "Artists buy a licence to use it. You set the prices." },
                   ].map((option) => (
                     <label key={option.value} className={`fm-create__option${downloadMode === option.value ? " is-selected" : ""}`}>
                       <input
@@ -405,62 +441,105 @@ function CreatePost() {
 
                 {selling && seller?.ready && (
                   <div className="fm-create__sale">
-                    <div className="fm-field">
-                      <label className="fm-field__label" htmlFor="fm-create-price">Price (USD)</label>
-                      <div className="fm-create__price">
-                        <span aria-hidden="true">$</span>
-                        <input
-                          id="fm-create-price"
-                          className={`fm-input${errors.sale && !priceValid ? " has-error" : ""}`}
-                          type="number"
-                          inputMode="decimal"
-                          min={minPrice}
-                          max={maxPrice}
-                          step="0.01"
-                          placeholder={minPrice.toFixed(2)}
-                          value={price}
-                          onChange={(e) => { setPrice(e.target.value); clearError("sale"); }}
-                        />
-                      </div>
-                      <span className="fm-field__hint">
-                        {priceValid
-                          ? `You get ${formatCents(yourShare)} per sale (${100 - feePercent}%). Buyers also pay a small service fee that covers card processing.`
-                          : `Between ${formatCents(minPrice * 100)} and ${formatCents(maxPrice * 100)}. You get ${100 - feePercent}% of the price.`}
-                      </span>
-                    </div>
+                    <fieldset className="fm-create__tiers">
+                      <legend className="fm-field__label">Licences</legend>
+                      {tierRows.map((t) => (
+                        <div key={t.id} className={`fm-create__tier${t.active ? " is-on" : ""}${t.blocked ? " is-blocked" : ""}`}>
+                          <label className="fm-create__tier-check">
+                            <input
+                              type="checkbox"
+                              checked={t.active}
+                              disabled={Boolean(t.blocked)}
+                              onChange={(e) => setTier(t.id, { on: e.target.checked })}
+                            />
+                            <span className="fm-create__switch-text">
+                              <span className="fm-create__switch-title">{t.name}</span>
+                              <span className="fm-create__muted">{t.blocked || `${t.files} · ${t.detail}`}</span>
+                            </span>
+                          </label>
+                          {t.active && (
+                            <div className="fm-create__tier-price">
+                              <div className="fm-create__price">
+                                <span aria-hidden="true">$</span>
+                                <input
+                                  className={`fm-input${!t.valid ? " has-error" : ""}`}
+                                  type="number"
+                                  inputMode="decimal"
+                                  min={minPrice}
+                                  max={maxPrice}
+                                  step="0.01"
+                                  aria-label={`${t.name} price (USD)`}
+                                  value={t.price}
+                                  onChange={(e) => setTier(t.id, { price: e.target.value })}
+                                />
+                              </div>
+                              <span className="fm-field__hint">
+                                {t.valid ? `You get ${formatCents(t.share)}` : `${formatCents(minPrice * 100)}–${formatCents(maxPrice * 100)}`}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                      <p className="fm-field__hint">
+                        You get {100 - feePercent}% of each price. Buyers also pay a small service fee that covers card processing, and get a licence PDF with the terms.
+                      </p>
+                    </fieldset>
 
                     <div className="fm-field">
-                      <span className="fm-field__label">What buyers download</span>
+                      <span className="fm-field__label">
+                        Stems {!stemsNeeded && <span className="fm-create__optional">Optional</span>}
+                      </span>
                       <input
-                        ref={saleFileInputRef}
+                        ref={stemsInputRef}
                         type="file"
-                        accept={SALE_FILE.accept}
+                        accept=".zip,application/zip"
                         hidden
-                        onChange={(e) => { chooseSaleFile(e.target.files?.[0]); e.target.value = ""; }}
+                        onChange={(e) => { chooseStems(e.target.files?.[0]); e.target.value = ""; }}
                       />
-                      {saleFile ? (
+                      {stems ? (
                         <div className="fm-create__file">
                           <span className="fm-create__file-icon"><Icon name="file" /></span>
                           <span className="fm-create__file-meta">
-                            <span className="fm-create__file-name">{saleFile.name}</span>
-                            <span className="fm-create__muted">{formatSize(saleFile.size)}</span>
+                            <span className="fm-create__file-name">{stems.name}</span>
+                            <span className="fm-create__muted">{formatSize(stems.size)}</span>
                           </span>
-                          <button type="button" className="fm-btn fm-btn--secondary" onClick={() => saleFileInputRef.current?.click()} disabled={submitting}>Replace</button>
-                          <button type="button" className="fm-icon-btn" onClick={() => setSaleFile(null)} disabled={submitting} aria-label="Remove download file">
+                          <button type="button" className="fm-btn fm-btn--secondary" onClick={() => stemsInputRef.current?.click()} disabled={submitting}>Replace</button>
+                          <button type="button" className="fm-icon-btn" onClick={() => setStems(null)} disabled={submitting} aria-label="Remove stems">
                             <Icon name="close" />
                           </button>
                         </div>
                       ) : (
-                        <button type="button" className="fm-btn fm-btn--secondary fm-create__sale-pick" onClick={() => saleFileInputRef.current?.click()}>
+                        <button type="button" className="fm-btn fm-btn--secondary fm-create__sale-pick" onClick={() => stemsInputRef.current?.click()}>
                           <Icon name="file" size={18} />
-                          Choose file (MP3, WAV or ZIP, up to {SALE_FILE.maxMB} MB)
+                          Choose a ZIP (up to {STEMS_FILE.maxMB} MB)
                         </button>
                       )}
-                      <p className="fm-create__note">
-                        <Icon name="info" size={18} />
-                        <span>Your track above is the public preview everyone can play, so tag it or use a shorter cut if you like. Only buyers get this file, e.g. the untagged WAV or stems in a ZIP.</span>
-                      </p>
+                      <span className="fm-field__hint">The separate tracks (drums, melody, bass…) in one ZIP. Included in the Stems lease and exclusive rights.</span>
                     </div>
+
+                    <fieldset className="fm-field fm-create__tiers">
+                      <legend className="fm-field__label">Public preview</legend>
+                      <div className="fm-create__options fm-create__options--two" role="radiogroup" aria-label="Public preview">
+                        {[
+                          { value: "FULL", title: "Full song", text: "Lower quality (128 kbps)" },
+                          { value: "CLIP", title: "First 60 seconds", text: "Fades out at one minute" },
+                        ].map((option) => (
+                          <label key={option.value} className={`fm-create__option${preview === option.value ? " is-selected" : ""}`}>
+                            <input
+                              type="radio"
+                              name="fm-create-preview"
+                              value={option.value}
+                              checked={preview === option.value}
+                              onChange={() => setPreview(option.value)}
+                            />
+                            <span className="fm-create__switch-text">
+                              <span className="fm-create__switch-title">{option.title}</span>
+                              <span className="fm-create__muted">{option.text}</span>
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+                    </fieldset>
                   </div>
                 )}
                 {errors.sale && <p className="fm-field__error" role="alert">{errors.sale}</p>}
@@ -474,7 +553,7 @@ function CreatePost() {
                 <article className="fm-card fm-create__preview" aria-label="How your post will look">
                   <div className="fm-create__preview-cover" style={bannerStyle(currentUser || {})}>
                     {freeDownload && <span className="fm-pill fm-pill--accent">Free download</span>}
-                    {selling && priceValid && <span className="fm-pill fm-pill--accent">{formatCents(priceCents)}</span>}
+                    {selling && Number.isFinite(lowestCents) && <span className="fm-pill fm-pill--accent">From {formatCents(lowestCents)}</span>}
                   </div>
                   <div className="fm-create__preview-body">
                     <div className="fm-create__preview-by">

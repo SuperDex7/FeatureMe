@@ -804,14 +804,28 @@ export default function PostScreen() {
                     </View>
                   </View>
                 )}
-                {post.price > 0 && (
+                {post.saleStatus === 'SOLD_EXCLUSIVE' && (
                   <View style={styles.detailItem}>
                     <View style={styles.detailIconContainer}>
                       <Text style={styles.detailIcon}>🏷️</Text>
                     </View>
                     <View style={styles.detailContent}>
-                      <Text style={styles.detailLabel}>For sale</Text>
-                      <Text style={styles.detailValue}>${Number(post.price).toFixed(2)}</Text>
+                      <Text style={styles.detailLabel}>Licences</Text>
+                      <Text style={styles.detailValue}>Sold exclusively</Text>
+                    </View>
+                  </View>
+                )}
+                {post.saleStatus === 'FOR_SALE' && (
+                  <View style={styles.detailItem}>
+                    <View style={styles.detailIconContainer}>
+                      <Text style={styles.detailIcon}>🏷️</Text>
+                    </View>
+                    <View style={styles.detailContent}>
+                      <Text style={styles.detailLabel}>Licences</Text>
+                      <Text style={styles.detailValue}>
+                        From ${Number(post.price).toFixed(2)}
+                        {post.salesCount > 0 ? ` · ${post.salesCount} sold` : ''}
+                      </Text>
                       {/* App Store rules don't allow pointing iPhone users to web checkout,
                           so only Android links out. Buying happens on featureme.co. */}
                       {Platform.OS === 'android' ? (

@@ -131,7 +131,9 @@ function Post() {
   const likeTotal = Math.max(0, (post.totalLikes ?? initialLikes) + likes.length - initialLikes);
   const statusLabel = STATUS_LABELS[post.status];
   const totalComments = post.totalComments ?? comments.length;
-  const forSale = post.price > 0;
+  // FOR_SALE or SOLD_EXCLUSIVE; price is the cheapest licence
+  const forSale = Boolean(post.saleStatus);
+  const saleLabel = post.saleStatus === "SOLD_EXCLUSIVE" ? "Sold exclusively" : `From ${formatCents(Math.round(post.price * 100))}`;
 
   const play = () => {
     setPlayerOpen(true);
@@ -184,7 +186,7 @@ function Post() {
               <div className="fm-track__labels">
                 {statusLabel && <span className="fm-pill fm-pill--accent">{statusLabel}</span>}
                 {post.freeDownload && <span className="fm-track__label">Free download</span>}
-                {forSale && <span className="fm-track__label">{formatCents(Math.round(post.price * 100))}</span>}
+                {forSale && <span className="fm-track__label">{saleLabel}</span>}
                 {genres.map((genre) => (
                   <a key={genre} href={`/feed?genre=${encodeURIComponent(genre)}`} className="fm-track__label">{genre}</a>
                 ))}
@@ -352,7 +354,7 @@ function Post() {
                   )}
                   <div>
                     <dt>Download</dt>
-                    <dd>{forSale ? `For sale, ${formatCents(Math.round(post.price * 100))}` : post.freeDownload ? "Free, from the player" : "Not available"}</dd>
+                    <dd>{forSale ? (post.saleStatus === "SOLD_EXCLUSIVE" ? "Sold exclusively" : `Licences from ${formatCents(Math.round(post.price * 100))}`) : post.freeDownload ? "Free, from the player" : "Not available"}</dd>
                   </div>
                   {isOwner && (
                     <div>

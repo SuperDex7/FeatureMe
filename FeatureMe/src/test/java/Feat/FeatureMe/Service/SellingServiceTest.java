@@ -306,7 +306,7 @@ class SellingServiceTest {
         ArgumentCaptor<Map<String, String>> metadata = ArgumentCaptor.forClass(Map.class);
         verify(stripe).createPostCheckout(quote.capture(), eq("acct_1"), eq("Night Drive"), eq("Premium lease"),
             eq("seller"), eq("buyer@example.com"), metadata.capture(),
-            eq("https://featureme.test/post/p1?purchase=success"), anyString());
+            eq("https://featureme.test/post/p1?purchase=success&tier=PREMIUM"), anyString());
         assertThat(quote.getValue().priceCents()).isEqualTo(5000);
         assertThat(quote.getValue().sellerCents()).isEqualTo(4250);
         assertThat(metadata.getValue()).containsEntry("tier", "PREMIUM")

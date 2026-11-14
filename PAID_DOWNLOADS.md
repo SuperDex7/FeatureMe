@@ -1,9 +1,20 @@
 # Selling posts: setup
 
-Creators can sell downloads of their posts. Buyers pay the price plus a service
-fee, creators get 85% of the price, and FeatureMe keeps 15% plus the service
-fee (which covers Stripe's card fee). Payments use Stripe Connect (Express
-accounts and destination charges).
+Creators sell licences for their posts: Basic lease (MP3), Premium lease
+(MP3 + WAV), Stems lease (MP3 + WAV + stems ZIP) and Exclusive rights, each
+with its own price. Buyers pay the price plus a service fee, creators get 85%
+of the price, and FeatureMe keeps 15% plus the service fee (which covers
+Stripe's card fee). Payments use Stripe Connect (Express accounts and
+destination charges).
+
+The creator uploads one master (WAV or MP3). The server makes the public
+preview (the full song at 128 kbps, or a 60-second clip) and the buyers' MP3
+from it with ffmpeg, so the preview is always the song being sold. Buying the
+exclusive takes the post off sale; while someone is checking it out, it's held
+for them so two people can't buy it. Each purchase comes with a licence PDF
+(standard template in `LicenseTier.java` and `LicensePdf.java`; have a lawyer
+read it before launch). Creators' payouts are held for 7 days so refunds for
+bad files can come out of the sale.
 
 These steps are done once, in the Stripe and AWS dashboards, before turning it
 on in production.
@@ -25,6 +36,7 @@ extra events, on top of the subscription ones it already has:
 
 - `checkout.session.completed` (already there)
 - `checkout.session.async_payment_succeeded`
+- `checkout.session.expired` (frees an exclusive nobody paid for)
 - `charge.refunded`
 - `charge.dispute.created`
 - `charge.dispute.closed`
@@ -34,6 +46,19 @@ Optional but recommended: add a **second endpoint** to the same URL with
 `account.updated`. Put its signing secret in `STRIPE_CONNECT_WEBHOOK_SECRET`.
 Without it, a creator's "can sell" status is refreshed whenever they open the
 Selling page, and checkout refuses creators Stripe has restricted.
+
+For local testing with the Stripe CLI:
+
+```
+stripe listen --events checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.expired,charge.refunded,charge.dispute.created,charge.dispute.closed,account.updated --forward-to localhost:8080/api/payment/webhook --forward-connect-to localhost:8080/api/payment/webhook
+```
+
+## ffmpeg
+
+The Docker image installs it. To run the backend on your own computer, install
+it there too (`sudo apt install ffmpeg` in WSL, or `winget install ffmpeg` on
+Windows) or point `FFMPEG_PATH` / `FFPROBE_PATH` at it. Without it, creating a
+post for sale fails with "Audio processing isn't available right now".
 
 ## 3. Lock the private files in S3
 
@@ -66,25 +91,32 @@ All optional (defaults shown), in `application.properties` or the environment:
 |---|---|---|
 | `payments.platform-fee-percent` | 15 | FeatureMe's cut of the price |
 | `payments.min-price-cents` | 300 | $3.00 |
-| `payments.max-price-cents` | 50000 | $500.00 |
+| `payments.max-price-cents` | 500000 | $5,000.00 (per licence) |
 | `payments.card-fee-percent` / `payments.card-fee-fixed-cents` | 4.4 / 30 | What the service fee is sized to cover |
 | `STRIPE_CONNECT_WEBHOOK_SECRET` | empty | See step 2 |
 | `FRONTEND_URL` | `https://featureme.co` | Where Stripe sends people back to |
+| `REPORTS_EMAIL` | empty | Where "Not as described" reports are emailed (they're always saved in `purchase_reports`) |
 
 ## Refunds and disputes
 
 - Refund from the Stripe dashboard with **"Reverse the transfer"** and
   **"Refund application fee"** ticked, so the creator's share and FeatureMe's
-  cut both come back. A full refund removes the buyer's download.
+  cut both come back. A full refund removes the buyer's files and licence and
+  takes the sale off the post's count; refunding an exclusive puts the post
+  back on sale.
+- Buyer reports land in the `purchase_reports` collection (and `REPORTS_EMAIL`).
 - With destination charges FeatureMe is responsible for chargebacks. An open
   dispute pauses the buyer's download; if it's lost, reverse the transfer to
   the creator from the dashboard.
 
 ## Before launch
 
-- Seller terms: what licence buyers get, refunds policy, and that creators must
-  own what they sell. Link them from the Selling page and the buy box.
+- Seller terms: have a lawyer review the licence template, and add a refunds
+  policy and a rule that creators must own what they sell.
 - Sales tax on digital goods: consider turning on Stripe Tax.
 - Payouts are US-only for now (accounts are created with country US).
+- Uploads for sale can be up to 420 MB (150 MB master + 250 MB stems); nginx
+  and Spring are set to match. If the site is ever put behind Cloudflare, its
+  100 MB request limit would block big uploads.
 - iPhone app: shows the price but no buy link (App Store rules); buying is on
   the web. The Android app links to the post on featureme.co.

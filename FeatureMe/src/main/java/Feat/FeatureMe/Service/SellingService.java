@@ -523,7 +523,7 @@ public class SellingService {
         try {
             checkout = stripe.createPostCheckout(quote, seller.getStripeConnectAccountId(),
                 truncate(post.getTitle(), 200), tier.displayName(), seller.getUserName(), buyer.getEmail(), metadata,
-                postUrl + "?purchase=success", postUrl + "?purchase=canceled&tier=" + tier.name());
+                postUrl + "?purchase=success&tier=" + tier.name(), postUrl + "?purchase=canceled&tier=" + tier.name());
         } catch (StripeException e) {
             if (tier.exclusive()) clearHold(postId, buyer.getId());
             System.err.println("Stripe: checkout failed for post " + postId + ": " + e.getMessage());
