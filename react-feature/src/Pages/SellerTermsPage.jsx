@@ -67,7 +67,7 @@ function SellerTermsPage() {
             <h2>6. Prices, fees and payouts</h2>
             <ul>
               <li>You set the price of each licence. FeatureMe keeps 15% of it and you get 85%.</li>
-              <li>Buyers also pay a service fee on top, which covers card processing. It doesn&apos;t come out of your share.</li>
+              <li>Buyers also pay a service fee on top. It goes towards card processing, and FeatureMe keeps any difference. It doesn&apos;t come out of your share.</li>
               <li>Money from each sale is held for at least 7 days before Stripe pays it out. Stripe may hold it longer.</li>
               <li>You&apos;re responsible for your own income tax. Stripe or FeatureMe may have to report what you earn to the tax authorities and send you a tax form.</li>
               <li>If we change our percentage, the new one only applies to later sales.</li>
@@ -101,7 +101,7 @@ function SellerTermsPage() {
           <section>
             <h2>10. Stopping, and changes to these terms</h2>
             <p>
-              You can take your posts off sale at any time. Licences you&apos;ve sold carry on. If we change these terms, you&apos;ll be asked to agree to the new version before you put anything else on sale. Each sale is covered by the version you had agreed to when it was made.
+              You can take your posts off sale at any time on the Selling page. Licences you&apos;ve sold carry on. If we change these terms, you&apos;ll be asked to agree to the new version before you put anything else on sale. Each sale is covered by the version you had agreed to when it was made.
             </p>
           </section>
 

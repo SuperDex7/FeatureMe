@@ -27,7 +27,7 @@ function BuyerTermsPage() {
             <h2>2. Non-exclusive and exclusive licences</h2>
             <ul>
               <li><strong>Leases (Basic, Premium and Stems)</strong> are non-exclusive. The creator can license the same music to other people, and can sell exclusive rights later. Your lease stays valid if they do. The post shows how many licences have been sold.</li>
-              <li><strong>Exclusive rights</strong> take the music off sale, so nobody else can license it from then on. Leases sold before yours stay valid.</li>
+              <li><strong>Exclusive rights</strong> take the music off sale, so nobody else can license it from then on. If another payment comes in just after yours, that buyer is refunded. Leases sold before yours stay valid.</li>
             </ul>
           </section>
 
@@ -35,7 +35,7 @@ function BuyerTermsPage() {
             <h2>3. Paying</h2>
             <ul>
               <li>You must be at least 18, or have permission from a parent or guardian.</li>
-              <li>You pay the licence price plus a service fee, both shown before you pay. Stripe takes the payment and we never see your card number.</li>
+              <li>You pay the licence price plus a service fee, both shown before you pay. The service fee goes towards card processing, and FeatureMe keeps any difference. Stripe takes the payment and we never see your card number.</li>
               <li>Your licence starts when the payment goes through, and you can download your files straight away from Purchases. Keep your own copy of them and of your licence PDF.</li>
             </ul>
           </section>
@@ -47,15 +47,15 @@ function BuyerTermsPage() {
             </p>
             <p>We&apos;ll refund you in full, including the service fee, if:</p>
             <ul>
-              <li>a file is missing, empty, broken or won&apos;t open, and the creator can&apos;t fix it;</li>
+              <li>a file is missing, empty, broken or won&apos;t open;</li>
               <li>what you got isn&apos;t what the post described, such as a different song or a much lower quality than advertised;</li>
               <li>the creator didn&apos;t have the right to sell it to you;</li>
               <li>you were charged twice for the same licence; or</li>
-              <li>someone else bought the exclusive rights just before you did.</li>
+              <li>your payment went through just after someone else bought the exclusive rights.</li>
             </ul>
             <h3>How to ask</h3>
             <p>
-              Open the post you bought and choose <strong>Not what was advertised?</strong> within 7 days of buying it. If you were sold something the creator didn&apos;t have the right to sell, you can tell us at any time. You can also email us. We&apos;ll look at the files and the post, and may ask you or the creator for more details.
+              Go to Purchases and choose <strong>Not what was advertised?</strong> within 7 days of buying. If you were sold something the creator didn&apos;t have the right to sell, you can tell us at any time. You can also email us. We&apos;ll look at the files and the post, and may ask you or the creator for more details.
             </p>
             <h3>After a refund</h3>
             <ul>

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import Header from "../Components/Header";
 import Footer from "../Components/Footer";
 import Icon from "../Components/ui/Icon";
+import SellerListings from "../Components/SellerListings";
 import SellerTerms from "../Components/SellerTerms";
 import { formatCents, getMySales, getPayoutDashboard, getSellerStatus, saleError, startPayoutSetup } from "../services/SalesService";
 import "../Styling/SalesPages.css";
@@ -132,6 +133,10 @@ function SellingPage() {
             </section>
           )}
 
+          {state === "ready" && status?.connected && (
+            <SellerListings minCents={status.minPriceCents} maxCents={status.maxPriceCents} />
+          )}
+
           {sales.length > 0 && (
             <section className="fm-card fm-sales__card" aria-labelledby="fm-sales-recent">
               <h2 id="fm-sales-recent" className="fm-sales__card-title"><Icon name="tag" />Recent sales</h2>
@@ -162,7 +167,7 @@ function SellingPage() {
               ))}
             </ol>
             <p className="fm-sales__muted">
-              On a {formatCents(5000)} licence you get {formatCents(5000 - (5000 * fee) / 100)}. Buyers pay a small service fee on top that covers card processing, so it never comes out of your share. Every buyer gets a licence PDF with the terms.
+              On a {formatCents(5000)} licence you get {formatCents(5000 - (5000 * fee) / 100)}. Buyers pay a small service fee on top, and it never comes out of your share. Every buyer gets a licence PDF with the terms.
             </p>
           </section>
         </div>

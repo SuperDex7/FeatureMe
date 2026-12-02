@@ -488,7 +488,7 @@ function CreatePost() {
                         </div>
                       ))}
                       <p className="fm-field__hint">
-                        You get {100 - feePercent}% of each price. Buyers also pay a small service fee that covers card processing, and get a licence PDF with the terms.
+                        You get {100 - feePercent}% of each price. Buyers also pay a small service fee on top, and get a licence PDF with the terms.
                       </p>
                     </fieldset>
 

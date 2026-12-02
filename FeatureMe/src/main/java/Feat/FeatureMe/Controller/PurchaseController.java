@@ -111,6 +111,13 @@ public class PurchaseController {
 
     public record ListingUpdate(Map<String, Double> prices) { }
 
+    /** The creator's posts that were uploaded for sale, newest first */
+    @GetMapping("/seller/listings")
+    public List<SellingService.OwnListing> listings(@RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return selling.ownListings(currentUser(), Math.max(0, page), Math.max(1, Math.min(size, 50)));
+    }
+
     /** Recent sales for the Selling page */
     @GetMapping("/seller/sales")
     public List<SaleSummary> sales(@RequestParam(defaultValue = "0") int page,

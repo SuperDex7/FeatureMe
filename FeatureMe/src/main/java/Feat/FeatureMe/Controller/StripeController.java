@@ -284,7 +284,8 @@ public class StripeController {
                             : session.getCustomerDetails().getName();
                         boolean recorded = sellingService.recordSale(session.getId(), session.getPaymentIntent(),
                             session.getMetadata(), buyerName, session.getConsent() != null
-                                && "accepted".equals(session.getConsent().getTermsOfService()));
+                                && "accepted".equals(session.getConsent().getTermsOfService()),
+                            Instant.ofEpochSecond(event.getCreated()));
                         System.out.println("Stripe: post " + session.getMetadata().get("postId") + " ("
                             + session.getMetadata().get("tier") + ") bought by "
                             + session.getMetadata().get("buyerUserName") + (recorded ? "" : " (already recorded)"));

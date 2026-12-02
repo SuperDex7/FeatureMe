@@ -11,7 +11,11 @@ The creator uploads one master (WAV or MP3). The server makes the public
 preview (the full song at 128 kbps, or a 60-second clip) and the buyers' MP3
 from it with ffmpeg, so the preview is always the song being sold. Buying the
 exclusive takes the post off sale; while someone is checking it out, it's held
-for them so two people can't buy it. Each purchase comes with a licence PDF
+for them so two people can't buy it. When it sells, everyone else's open
+checkouts for that post are closed, and anyone whose payment still lands after
+it is refunded automatically. Checkout takes cards only (with Apple Pay and
+Google Pay), since the service fee is sized for card fees. Creators change
+prices or take a post off sale on the Selling page. Each purchase comes with a licence PDF
 (standard template in `LicenseTier.java` and `LicensePdf.java`; have a lawyer
 read it before launch). Creators' payouts are held for 7 days so refunds for
 bad files can come out of the sale.
@@ -40,6 +44,8 @@ extra events, on top of the subscription ones it already has:
 - `charge.refunded`
 - `charge.dispute.created`
 - `charge.dispute.closed`
+
+(Added to the live endpoint on December 2, 2026.)
 
 Optional but recommended: add a **second endpoint** to the same URL with
 "Listen to events on Connected accounts" turned on, sending

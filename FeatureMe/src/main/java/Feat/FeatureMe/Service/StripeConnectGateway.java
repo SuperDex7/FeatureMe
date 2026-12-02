@@ -11,6 +11,7 @@ import com.stripe.model.AccountLink;
 import com.stripe.model.LoginLink;
 import com.stripe.model.Refund;
 import com.stripe.model.checkout.Session;
+import com.stripe.net.RequestOptions;
 import com.stripe.param.AccountCreateParams;
 import com.stripe.param.AccountLinkCreateParams;
 import com.stripe.param.AccountUpdateParams;
@@ -145,6 +146,8 @@ public class StripeConnectGateway {
 
         SessionCreateParams.Builder session = SessionCreateParams.builder()
             .setMode(SessionCreateParams.Mode.PAYMENT)
+            // Cards (and Apple/Google Pay) only: the service fee is sized for card fees, and others can cost more
+            .addAllowedPaymentMethodType(SessionCreateParams.AllowedPaymentMethodType.CARD)
             .setSuccessUrl(successUrl)
             .setCancelUrl(cancelUrl)
             .setCustomerEmail(buyerEmail)
@@ -153,7 +156,7 @@ public class StripeConnectGateway {
             .addLineItem(lineItem(quote.priceCents(), quote.currency(), postTitle + " (" + licenseName + ")",
                 "By " + sellerUserName))
             .addLineItem(lineItem(quote.serviceFeeCents(), quote.currency(), "Service fee",
-                "Covers card processing"))
+                "FeatureMe service fee"))
             .setPaymentIntentData(payment.build());
         metadata.forEach(session::putMetadata);
         if (termsMessage != null) {
@@ -181,7 +184,7 @@ public class StripeConnectGateway {
 
     /**
      * Gives the buyer all their money back, taking the creator's share and
-     * FeatureMe's fee back too.
+     * FeatureMe's fee back too. Asking twice for the same payment refunds it once.
      */
     public void refundInFull(String paymentIntentId, String reason) throws StripeException {
         Refund.create(RefundCreateParams.builder()
@@ -189,7 +192,7 @@ public class StripeConnectGateway {
             .setReverseTransfer(true)
             .setRefundApplicationFee(true)
             .putMetadata("reason", reason)
-            .build());
+            .build(), RequestOptions.builder().setIdempotencyKey("refund-" + paymentIntentId).build());
     }
 
     private static SessionCreateParams.LineItem lineItem(long cents, String currency, String name, String description) {

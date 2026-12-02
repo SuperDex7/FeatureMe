@@ -314,6 +314,54 @@
   color: var(--fm-accent-text);
 }
 
+.fm-buy__manage {
+  color: var(--fm-accent-text);
+  font-size: var(--fm-text-sm);
+}
+
+.fm-sales__item-report {
+  flex: 1 1 100%;
+}
+
+/* Prices of a post for sale (Selling page) */
+.fm-sales__item--listing {
+  flex-wrap: wrap;
+}
+
+.fm-listing-form {
+  display: grid;
+  flex: 1 1 100%;
+  gap: var(--fm-space-3);
+}
+
+.fm-listing-form__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fm-space-2);
+  min-height: 44px;
+}
+
+.fm-listing-form__tier {
+  display: flex;
+  align-items: center;
+  gap: var(--fm-space-2);
+  cursor: pointer;
+}
+
+.fm-listing-form__tier input {
+  flex: none;
+  accent-color: var(--fm-accent);
+}
+
+.fm-listing-form__price {
+  display: flex;
+  align-items: center;
+  gap: var(--fm-space-2);
+  width: 130px;
+}
+
 /* "I agree to the seller terms" (Selling page and New post) */
 .fm-seller-terms {
   display: grid;

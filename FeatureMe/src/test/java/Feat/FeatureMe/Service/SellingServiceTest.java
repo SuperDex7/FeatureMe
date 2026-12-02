@@ -37,6 +37,7 @@ import org.springframework.mock.web.MockMultipartFile;
 import com.mongodb.client.result.UpdateResult;
 import com.stripe.exception.StripeException;
 
+import Feat.FeatureMe.Entity.OpenCheckout;
 import Feat.FeatureMe.Entity.PostPurchase;
 import Feat.FeatureMe.Entity.Posts;
 import Feat.FeatureMe.Entity.SaleListing;
@@ -390,6 +391,8 @@ class SellingServiceTest {
 
     // ---- webhook ----
 
+    private static final Instant PAID_AT = Instant.parse("2026-12-01T12:00:00Z");
+
     private Map<String, String> paidMetadata(String tier) {
         return Map.of("postId", "p1", "postTitle", "Night Drive", "tier", tier, "buyerId", "b1",
             "buyerUserName", "buyer", "sellerUserName", "seller");
@@ -399,7 +402,7 @@ class SellingServiceTest {
     @DisplayName("a paid exclusive takes the post off sale")
     void exclusiveSale() throws StripeException {
         when(purchases.recordPaid(anyString(), anyString(), any(), any(), anyBoolean(), any())).thenReturn(true);
-        assertThat(selling.recordSale("cs_1", "pi_1", paidMetadata("EXCLUSIVE"), "Jane Doe", false)).isTrue();
+        assertThat(selling.recordSale("cs_1", "pi_1", paidMetadata("EXCLUSIVE"), "Jane Doe", false, PAID_AT)).isTrue();
         ArgumentCaptor<Update> update = ArgumentCaptor.forClass(Update.class);
         verify(mongo).updateFirst(any(Query.class), update.capture(), eq(Posts.class));
         assertThat((Document) update.getValue().getUpdateObject().get("$set"))
@@ -412,7 +415,7 @@ class SellingServiceTest {
     void exclusiveSoldTwiceRefunds() throws StripeException {
         when(purchases.recordPaid(anyString(), anyString(), any(), any(), anyBoolean(), any())).thenReturn(true);
         when(mongo.updateFirst(any(Query.class), any(Update.class), eq(Posts.class))).thenReturn(updated(0));
-        selling.recordSale("cs_2", "pi_2", paidMetadata("EXCLUSIVE"), null, false);
+        selling.recordSale("cs_2", "pi_2", paidMetadata("EXCLUSIVE"), null, false, PAID_AT);
         verify(stripe).refundInFull(eq("pi_2"), anyString());
     }
 
@@ -420,9 +423,9 @@ class SellingServiceTest {
     @DisplayName("a repeated webhook or a lease doesn't touch the post")
     void leaseOrRepeat() throws StripeException {
         when(purchases.recordPaid(anyString(), anyString(), any(), any(), anyBoolean(), any())).thenReturn(true);
-        selling.recordSale("cs_3", "pi_3", paidMetadata("BASIC"), null, false);
+        selling.recordSale("cs_3", "pi_3", paidMetadata("BASIC"), null, false, PAID_AT);
         when(purchases.recordPaid(anyString(), anyString(), any(), any(), anyBoolean(), any())).thenReturn(false);
-        selling.recordSale("cs_1", "pi_1", paidMetadata("EXCLUSIVE"), null, false);
+        selling.recordSale("cs_1", "pi_1", paidMetadata("EXCLUSIVE"), null, false, PAID_AT);
         verify(mongo, never()).updateFirst(any(Query.class), any(Update.class), eq(Posts.class));
     }
 
@@ -589,5 +592,113 @@ class SellingServiceTest {
             metadata.capture(), anyString(), anyString(), message.capture());
         assertThat(metadata.getValue()).containsEntry("termsVersion", SaleTerms.BUYER_VERSION);
         assertThat(message.getValue()).contains("Basic lease", "https://featureme.test/buyer-terms");
+    }
+
+    // ---- exclusives and open checkouts ----
+
+    private void openCheckouts(String... sessionThenTier) {
+        List<OpenCheckout> open = new ArrayList<>();
+        for (int i = 0; i < sessionThenTier.length; i += 2) {
+            open.add(new OpenCheckout(sessionThenTier[i], "p1", sessionThenTier[i + 1], Instant.now()));
+        }
+        when(mongo.find(any(Query.class), eq(OpenCheckout.class))).thenReturn(open);
+    }
+
+    @Test
+    @DisplayName("every checkout is remembered so it can be closed")
+    void checkoutRemembered() {
+        selling.checkout("p1", "BASIC", buyer);
+        ArgumentCaptor<OpenCheckout> saved = ArgumentCaptor.forClass(OpenCheckout.class);
+        verify(mongo).save(saved.capture());
+        assertThat(saved.getValue().getSessionId()).isEqualTo("cs_1");
+        assertThat(saved.getValue().getPostId()).isEqualTo("p1");
+        assertThat(saved.getValue().getTier()).isEqualTo("BASIC");
+    }
+
+    @Test
+    @DisplayName("selling the exclusive closes everyone else's open checkouts")
+    void exclusiveClosesCheckouts() throws StripeException {
+        when(purchases.recordPaid(anyString(), anyString(), any(), any(), anyBoolean(), any())).thenReturn(true);
+        openCheckouts("cs_1", "EXCLUSIVE", "cs_lease", "BASIC", "cs_lease2", "PREMIUM");
+        selling.recordSale("cs_1", "pi_1", paidMetadata("EXCLUSIVE"), null, false, PAID_AT);
+        verify(stripe).expireCheckout("cs_lease");
+        verify(stripe).expireCheckout("cs_lease2");
+        verify(stripe, never()).expireCheckout("cs_1");
+    }
+
+    @Test
+    @DisplayName("a lease paid after the exclusive is refunded; one paid before it stays, even if its webhook is late")
+    void lateLease() throws StripeException {
+        when(purchases.recordPaid(anyString(), anyString(), any(), any(), anyBoolean(), any())).thenReturn(true);
+        post.getSale().setExclusiveBuyerId("someone");
+        post.getSale().setExclusiveSoldAt(PAID_AT);
+        selling.recordSale("cs_2", "pi_2", paidMetadata("BASIC"), null, false, PAID_AT.minusSeconds(5));
+        verify(stripe, never()).refundInFull(anyString(), anyString());
+        selling.recordSale("cs_3", "pi_3", paidMetadata("BASIC"), null, false, PAID_AT.plusSeconds(5));
+        verify(stripe).refundInFull(eq("pi_3"), anyString());
+        verify(notifications).notify(eq("buyer"), eq("p1"), any(), org.mockito.ArgumentMatchers.contains("refunded"), any());
+    }
+
+    @Test
+    @DisplayName("a late lease whose webhook came before the exclusive's is refunded too")
+    void lateLeaseRecordedFirst() throws StripeException {
+        when(purchases.recordPaid(anyString(), anyString(), any(), any(), anyBoolean(), any())).thenReturn(true);
+        PostPurchase late = bought("BASIC", false);
+        late.setPaymentIntentId("pi_late");
+        when(purchases.leasesPaidAfter("p1", PAID_AT)).thenReturn(List.of(late));
+        selling.recordSale("cs_1", "pi_1", paidMetadata("EXCLUSIVE"), null, false, PAID_AT);
+        verify(stripe).refundInFull(eq("pi_late"), anyString());
+        verify(stripe, never()).refundInFull(eq("pi_1"), anyString());
+    }
+
+    @Test
+    @DisplayName("if Stripe refuses the refund, the buyer isn't told they got one")
+    void failedRefundNotAnnounced() throws StripeException {
+        when(purchases.recordPaid(anyString(), anyString(), any(), any(), anyBoolean(), any())).thenReturn(true);
+        post.getSale().setExclusiveBuyerId("someone");
+        post.getSale().setExclusiveSoldAt(PAID_AT);
+        org.mockito.Mockito.doThrow(new com.stripe.exception.ApiConnectionException("down"))
+            .when(stripe).refundInFull(anyString(), anyString());
+        selling.recordSale("cs_3", "pi_3", paidMetadata("BASIC"), null, false, PAID_AT.plusSeconds(5));
+        verify(notifications, never()).notify(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("refunding one of two exclusive payments by the same buyer keeps the exclusive theirs")
+    void doublePaidExclusiveStaysSold() {
+        PostPurchase p = bought("EXCLUSIVE", true);
+        post.getSale().setExclusiveBuyerId("b1");
+        when(purchases.markRefunded(eq("pi_2"), any())).thenReturn(List.of(p));
+        when(purchases.ownedTiers("b1", "p1")).thenReturn(EnumSet.of(LicenseTier.EXCLUSIVE));
+        selling.recordRefund("pi_2");
+        verify(mongo, never()).updateFirst(any(Query.class), any(Update.class), eq(Posts.class));
+    }
+
+    @Test
+    @DisplayName("taking a licence off sale closes its open checkouts, and only its")
+    void offSaleClosesCheckouts() throws StripeException {
+        openCheckouts("cs_basic", "BASIC", "cs_premium", "PREMIUM");
+        selling.updateListing("p1", Map.of("BASIC", 30.0), seller);
+        verify(stripe).expireCheckout("cs_premium");
+        verify(stripe, never()).expireCheckout("cs_basic");
+    }
+
+    @Test
+    @DisplayName("prices can't change if the exclusive sells at the same moment")
+    void updateLosesToExclusive() {
+        when(mongo.updateFirst(any(Query.class), any(Update.class), eq(Posts.class))).thenReturn(updated(0));
+        assertThatThrownBy(() -> selling.updateListing("p1", Map.of("BASIC", 30.0), seller))
+            .hasMessageContaining("sold exclusively");
+    }
+
+    @Test
+    @DisplayName("creators see their listings, including ones off sale")
+    void ownListings() {
+        Posts off = newPost();
+        off.setId("p2");
+        off.setSale(listing(Map.of(), false, false));
+        when(mongo.find(any(Query.class), eq(Posts.class))).thenReturn(List.of(post, off));
+        assertThat(selling.ownListings(seller, 0, 20)).extracting(SellingService.OwnListing::saleStatus)
+            .containsExactly("FOR_SALE", "OFF_SALE");
     }
 }

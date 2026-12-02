@@ -15,7 +15,9 @@ import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.bson.types.ObjectId;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
@@ -27,6 +29,7 @@ import org.springframework.web.multipart.MultipartFile;
 import com.stripe.exception.StripeException;
 
 import Feat.FeatureMe.Dto.NotificationsDTO;
+import Feat.FeatureMe.Entity.OpenCheckout;
 import Feat.FeatureMe.Entity.PostPurchase;
 import Feat.FeatureMe.Entity.Posts;
 import Feat.FeatureMe.Entity.SaleListing;
@@ -337,9 +340,31 @@ public class SellingService {
         prices.forEach((tier, cents) -> stored.put(tier.name(), cents));
         listing.setPrices(stored);
         // Only the sale prices change (never a whole-post save)
-        mongoTemplate.updateFirst(new Query(Criteria.where("_id").is(postId)),
-            new Update().set("sale.prices", stored).set("price", listing.lowestPriceCents() / 100.0), Posts.class);
+        boolean changed = mongoTemplate.updateFirst(
+            new Query(Criteria.where("_id").is(postId).and("sale.exclusiveBuyerId").is(null)),
+            new Update().set("sale.prices", stored).set("price", listing.lowestPriceCents() / 100.0),
+            Posts.class).getMatchedCount() > 0;
+        if (!changed) {
+            throw new SaleException(HttpStatus.CONFLICT, "This post was just sold exclusively.");
+        }
+        // Nobody can pay for a licence that's no longer on sale
+        closeCheckouts(postId, stored.keySet(), null);
         return postsRepository.findById(postId).orElse(post);
+    }
+
+    /** One of the creator's posts for sale (or taken off sale), for the Selling page */
+    public record OwnListing(String postId, String title, String saleStatus, Map<String, Long> priceCents,
+            boolean hasWav, boolean hasStems, int salesCount) { }
+
+    public List<OwnListing> ownListings(User seller, int page, int size) {
+        Object authorId = ObjectId.isValid(seller.getId()) ? new ObjectId(seller.getId()) : seller.getId();
+        Query query = new Query(Criteria.where("author.$id").is(authorId).and("sale.mp3Key").ne(null))
+            .with(Sort.by(Sort.Direction.DESC, "time")).skip((long) page * size).limit(size);
+        return mongoTemplate.find(query, Posts.class).stream()
+            .map(p -> new OwnListing(p.getId(), p.getTitle(), p.saleStatus() == null ? "OFF_SALE" : p.saleStatus(),
+                p.getSale().getPrices(), p.getSale().getWavKey() != null, p.getSale().getStemsKey() != null,
+                p.getSalesCount()))
+            .toList();
     }
 
     private Map<LicenseTier, Long> validPrices(Map<String, Double> requested) {
@@ -566,6 +591,7 @@ public class SellingService {
             System.err.println("Stripe: checkout failed for post " + postId + ": " + e.getMessage());
             throw new SaleException(HttpStatus.BAD_GATEWAY, "Couldn't start checkout. Try again in a minute.");
         }
+        mongoTemplate.save(new OpenCheckout(checkout.id(), postId, tier.name(), Instant.now().plus(EXCLUSIVE_HOLD)));
         if (tier.exclusive()) {
             mongoTemplate.updateFirst(new Query(Criteria.where("_id").is(postId)
                     .and("sale.exclusiveHoldBuyerId").is(buyer.getId())),
@@ -612,6 +638,14 @@ public class SellingService {
         clearHold(postId, buyer.getId());
     }
 
+    /** Closes this post's unpaid checkouts, except for tiers still on sale and the one session given */
+    private void closeCheckouts(String postId, Set<String> tiersStillOnSale, String exceptSession) {
+        for (OpenCheckout open : mongoTemplate.find(new Query(Criteria.where("postId").is(postId)), OpenCheckout.class)) {
+            if (tiersStillOnSale.contains(open.getTier()) || open.getSessionId().equals(exceptSession)) continue;
+            expireQuietly(open.getSessionId());
+        }
+    }
+
     private void expireQuietly(String sessionId) {
         try {
             stripe.expireCheckout(sessionId);
@@ -632,39 +666,63 @@ public class SellingService {
 
     /**
      * Records a paid checkout (from the webhook). For an exclusive it takes
-     * the post off sale; if someone else somehow got the exclusive first,
-     * this buyer is refunded in full.
+     * the post off sale and closes everyone else's checkouts. Whoever pays
+     * after the exclusive was paid for (for it, or for a lease) is refunded in
+     * full; leases paid before it stay.
+     *
+     * @param paidAt when Stripe says it was paid (webhooks can arrive late or out of order)
      */
     public boolean recordSale(String sessionId, String paymentIntentId, Map<String, String> metadata,
-            String buyerName, boolean termsAccepted) {
+            String buyerName, boolean termsAccepted, Instant paidAt) {
         boolean recorded = purchases.recordPaid(sessionId, paymentIntentId, metadata, buyerName, termsAccepted,
-            Instant.now());
-        if (!recorded || LicenseTier.parse(metadata.get("tier")) != LicenseTier.EXCLUSIVE) {
-            return recorded;
-        }
+            paidAt);
+        if (!recorded) return false;
         String postId = metadata.get("postId");
         String buyerId = metadata.get("buyerId");
+        if (LicenseTier.parse(metadata.get("tier")) != LicenseTier.EXCLUSIVE) {
+            Posts post = postsRepository.findById(postId).orElse(null);
+            SaleListing sale = post == null ? null : post.getSale();
+            if (sale != null && sale.soldExclusively() && sale.getExclusiveSoldAt() != null
+                    && paidAt.isAfter(sale.getExclusiveSoldAt())) {
+                refundTooLate(paymentIntentId, postId, metadata.get("postTitle"), metadata.get("buyerUserName"),
+                    metadata.get("sellerUserName"));
+            }
+            return true;
+        }
         boolean sold = mongoTemplate.updateFirst(
             new Query(Criteria.where("_id").is(postId).and("sale.exclusiveBuyerId").is(null)),
-            new Update().set("sale.exclusiveBuyerId", buyerId).set("price", 0.0)
+            new Update().set("sale.exclusiveBuyerId", buyerId).set("sale.exclusiveSoldAt", paidAt).set("price", 0.0)
                 .unset("sale.exclusiveHoldBuyerId").unset("sale.exclusiveHoldUntil")
                 .unset("sale.exclusiveHoldSessionId"),
             Posts.class).getModifiedCount() > 0;
         if (!sold) {
             // Should never happen (the hold stops it), but never sell an exclusive twice
-            System.err.println("Selling: exclusive for post " + postId + " already sold; refunding " + paymentIntentId);
-            try {
-                stripe.refundInFull(paymentIntentId, "exclusive_already_sold");
-            } catch (StripeException e) {
-                System.err.println("Stripe: REFUND NEEDED BY HAND for " + paymentIntentId + ": " + e.getMessage());
-            }
-            if (metadata.get("buyerUserName") != null) {
-                notificationService.notify(metadata.get("buyerUserName"), postId, metadata.get("sellerUserName"),
-                    "Someone bought the exclusive for '" + metadata.get("postTitle")
-                        + "' just before you. You've been refunded in full.", NotificationsDTO.NotiType.POST);
-            }
+            refundTooLate(paymentIntentId, postId, metadata.get("postTitle"), metadata.get("buyerUserName"),
+                metadata.get("sellerUserName"));
+            return true;
         }
-        return recorded;
+        closeCheckouts(postId, Set.of(), sessionId);
+        // Leases paid after this but recorded before it (Stripe doesn't promise the order)
+        for (PostPurchase late : purchases.leasesPaidAfter(postId, paidAt)) {
+            refundTooLate(late.getPaymentIntentId(), postId, late.getPostTitle(), late.getBuyerUserName(),
+                late.getSellerUserName());
+        }
+        return true;
+    }
+
+    /** Paid just after someone else bought the exclusive: all their money back (the refund webhook ends the licence) */
+    private void refundTooLate(String paymentIntentId, String postId, String title, String buyer, String seller) {
+        System.err.println("Selling: post " + postId + " was already sold exclusively; refunding " + paymentIntentId);
+        try {
+            stripe.refundInFull(paymentIntentId, "exclusive_already_sold");
+        } catch (StripeException e) {
+            System.err.println("Stripe: REFUND NEEDED BY HAND for " + paymentIntentId + ": " + e.getMessage());
+            return; // don't tell the buyer they were refunded
+        }
+        if (buyer != null) {
+            notificationService.notify(buyer, postId, seller, "Someone bought the exclusive for '" + title
+                + "' just before you. You've been refunded in full.", NotificationsDTO.NotiType.POST);
+        }
     }
 
     /** A full refund (or lost dispute): access goes, and a refunded exclusive goes back on sale */
@@ -676,9 +734,11 @@ public class SellingService {
             if (post == null || post.getSale() == null || !p.getBuyerId().equals(post.getSale().getExclusiveBuyerId())) {
                 continue;
             }
+            // Charged twice and one refunded: they still own it
+            if (purchases.ownedTiers(p.getBuyerId(), p.getPostId()).contains(LicenseTier.EXCLUSIVE)) continue;
             mongoTemplate.updateFirst(new Query(Criteria.where("_id").is(p.getPostId())
                     .and("sale.exclusiveBuyerId").is(p.getBuyerId())),
-                new Update().unset("sale.exclusiveBuyerId").set("price", post.getSale().lowestPriceCents() / 100.0),
+                new Update().unset("sale.exclusiveBuyerId").unset("sale.exclusiveSoldAt").set("price", post.getSale().lowestPriceCents() / 100.0),
                 Posts.class);
         }
         return changed.size();

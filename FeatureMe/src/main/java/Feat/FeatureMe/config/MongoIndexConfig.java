@@ -452,6 +452,17 @@ public class MongoIndexConfig implements CommandLineRunner {
             System.err.println("Error creating purchase report indexes: " + e.getMessage());
         }
         try {
+            mongoTemplate.indexOps("open_checkouts").ensureIndex(new Index()
+                .on("postId", org.springframework.data.domain.Sort.Direction.ASC)
+                .named("checkout_post_idx"));
+            mongoTemplate.indexOps("open_checkouts").ensureIndex(new Index()
+                .on("deleteAt", org.springframework.data.domain.Sort.Direction.ASC)
+                .expire(0)
+                .named("checkout_expiry_idx"));
+        } catch (Exception e) {
+            System.err.println("Error creating open checkout indexes: " + e.getMessage());
+        }
+        try {
             mongoTemplate.indexOps("seller_terms_acceptances").ensureIndex(new Index()
                 .on("userId", org.springframework.data.domain.Sort.Direction.ASC)
                 .on("version", org.springframework.data.domain.Sort.Direction.ASC)

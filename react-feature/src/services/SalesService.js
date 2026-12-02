@@ -19,6 +19,9 @@ export const getPayoutDashboard = () => api.post("/purchases/seller/dashboard").
 /** Which licences are on sale and their prices in dollars, e.g. { BASIC: 25, EXCLUSIVE: 0 } (0 = off) */
 export const updateListing = (postId, prices) =>
   api.put(`/purchases/posts/${postId}/listing`, { prices }).then((r) => r.data);
+/** Posts you uploaded for sale, newest first, including ones off sale */
+export const getMyListings = (page = 0, size = 20) =>
+  api.get("/purchases/seller/listings", { params: { page, size } }).then((r) => r.data);
 export const getMySales = (page = 0, size = 20) =>
   api.get("/purchases/seller/sales", { params: { page, size } }).then((r) => r.data);
 

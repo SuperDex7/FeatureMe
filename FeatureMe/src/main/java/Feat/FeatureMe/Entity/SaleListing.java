@@ -30,6 +30,8 @@ public class SaleListing {
 
     /** Set once the exclusive is bought; the post is then off sale */
     private String exclusiveBuyerId;
+    /** When the exclusive was paid for; leases paid after this are refunded */
+    private Instant exclusiveSoldAt;
     /** A buyer checking out the exclusive holds it until this time, so two people can't buy it */
     private String exclusiveHoldBuyerId;
     private Instant exclusiveHoldUntil;
@@ -53,6 +55,8 @@ public class SaleListing {
     public void setStemsFileName(String stemsFileName) { this.stemsFileName = stemsFileName; }
     public String getExclusiveBuyerId() { return exclusiveBuyerId; }
     public void setExclusiveBuyerId(String exclusiveBuyerId) { this.exclusiveBuyerId = exclusiveBuyerId; }
+    public Instant getExclusiveSoldAt() { return exclusiveSoldAt; }
+    public void setExclusiveSoldAt(Instant exclusiveSoldAt) { this.exclusiveSoldAt = exclusiveSoldAt; }
     public String getExclusiveHoldBuyerId() { return exclusiveHoldBuyerId; }
     public void setExclusiveHoldBuyerId(String exclusiveHoldBuyerId) { this.exclusiveHoldBuyerId = exclusiveHoldBuyerId; }
     public Instant getExclusiveHoldUntil() { return exclusiveHoldUntil; }

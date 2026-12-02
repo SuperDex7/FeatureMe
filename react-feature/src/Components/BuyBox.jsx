@@ -1,19 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Icon from "./ui/Icon";
+import ReportPurchase from "./ReportPurchase";
 import {
-  FILE_LABELS, downloadPurchase, formatCents, getListing, getOwnership, releaseCheckout, reportPurchase, saleError, startCheckout,
+  FILE_LABELS, downloadPurchase, formatCents, getListing, getOwnership, releaseCheckout, saleError, startCheckout,
 } from "../services/SalesService";
 import "../Styling/SalesPages.css";
 
 const TIER_ORDER = ["BASIC", "PREMIUM", "STEMS", "EXCLUSIVE"];
-const REPORT_REASONS = [
-  { value: "WRONG_FILE", label: "Wrong, empty or broken file" },
-  { value: "BAD_QUALITY", label: "Not the quality advertised" },
-  { value: "NOT_THEIR_BEAT", label: "I don't think it's their beat" },
-  { value: "OTHER", label: "Something else" },
-];
-
 function timesBought(n) {
   if (!n) return "Be the first to buy a licence";
   return `Licensed ${n} ${n === 1 ? "time" : "times"}`;
@@ -31,8 +25,6 @@ function BuyBox({ post, currentUser, isOwner }) {
   const [busy, setBusy] = useState(null); // "checkout" | file name
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null); // confirming | confirmed | slow | canceled
-  const [reporting, setReporting] = useState(false);
-  const [report, setReport] = useState({ reason: "WRONG_FILE", details: "", state: "idle" });
   const pollRef = useRef(null);
 
   const loadListing = () => getListing(post.id).then(setListing).catch(() => setListing(null));
@@ -115,18 +107,6 @@ function BuyBox({ post, currentUser, isOwner }) {
     }
   };
 
-  const sendReport = async (event) => {
-    event.preventDefault();
-    setReport((r) => ({ ...r, state: "sending" }));
-    try {
-      await reportPurchase(post.id, report.reason, report.details.trim());
-      setReport((r) => ({ ...r, state: "sent" }));
-    } catch (err) {
-      setReport((r) => ({ ...r, state: "idle" }));
-      setError(saleError(err, "Couldn't send the report. Try again."));
-    }
-  };
-
   if (!listing) return null;
   const hasFiles = isOwner || owned.files.length > 0;
 
@@ -198,7 +178,7 @@ function BuyBox({ post, currentUser, isOwner }) {
                 {choice.tier === "EXCLUSIVE"
                   ? "You'll be the only buyer from now on. Leases sold before stay valid."
                   : "Non-exclusive: other artists can license this too."}
-                {" "}Includes a {formatCents(choice.serviceFeeCents)} service fee for card processing. Secure checkout by Stripe.
+                {" "}Includes a {formatCents(choice.serviceFeeCents)} service fee. Secure checkout by Stripe.
               </p>
               <p className="fm-buy__note">
                 By buying, you agree to the {choice.name} terms and the <a href="/buyer-terms" target="_blank" rel="noopener">buyer terms and refund policy</a>.
@@ -221,47 +201,14 @@ function BuyBox({ post, currentUser, isOwner }) {
               </button>
             ))}
           </div>
+          {isOwner && !soldOut && <a href="/selling" className="fm-buy__manage">Change prices or take off sale</a>}
           {!isOwner && (
-            <p className="fm-buy__muted">
-              Your licence PDF is in <a href="/purchases">Purchases</a>.{" "}
-              {!reporting && report.state !== "sent" && (
-                <button type="button" className="fm-link-btn" onClick={() => setReporting(true)}>Not what was advertised?</button>
-              )}
-            </p>
+            <>
+              <p className="fm-buy__muted">Your licence PDF is in <a href="/purchases">Purchases</a>.</p>
+              <ReportPurchase postId={post.id} />
+            </>
           )}
         </div>
-      )}
-
-      {reporting && report.state !== "sent" && (
-        <form className="fm-buy__report" onSubmit={sendReport}>
-          <label className="fm-field__label" htmlFor={`fm-report-${post.id}`}>What&apos;s wrong?</label>
-          <select
-            id={`fm-report-${post.id}`}
-            className="fm-input"
-            value={report.reason}
-            onChange={(e) => setReport((r) => ({ ...r, reason: e.target.value }))}
-          >
-            {REPORT_REASONS.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
-          </select>
-          <textarea
-            className="fm-input"
-            rows={3}
-            maxLength={2000}
-            placeholder="Tell us more (optional)"
-            aria-label="Details"
-            value={report.details}
-            onChange={(e) => setReport((r) => ({ ...r, details: e.target.value }))}
-          />
-          <div className="fm-buy__files">
-            <button type="submit" className="fm-btn fm-btn--secondary" disabled={report.state === "sending"}>
-              {report.state === "sending" ? "Sending…" : "Send report"}
-            </button>
-            <button type="button" className="fm-link-btn" onClick={() => setReporting(false)}>Cancel</button>
-          </div>
-        </form>
-      )}
-      {report.state === "sent" && (
-        <p className="fm-buy__note" role="status">Thanks. We&apos;ll look into it and refund you if the files aren&apos;t as advertised.</p>
       )}
 
       {notice === "confirming" && <p className="fm-buy__note" role="status">Payment received. Confirming your purchase…</p>}

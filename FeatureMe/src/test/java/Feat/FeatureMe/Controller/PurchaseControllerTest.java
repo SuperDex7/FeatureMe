@@ -93,6 +93,7 @@ class PurchaseControllerTest {
             .andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/purchases/download/p1")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/purchases/seller")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/purchases/seller/listings")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/purchases/license/pur_1")).andExpect(status().isUnauthorized());
         mockMvc.perform(post("/api/purchases/report/p1").with(csrf()).contentType("application/json")
             .content("{\"reason\":\"WRONG_FILE\"}")).andExpect(status().isUnauthorized());

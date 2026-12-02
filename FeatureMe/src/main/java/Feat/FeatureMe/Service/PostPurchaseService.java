@@ -47,6 +47,7 @@ public class PostPurchaseService {
      * server put on the session when it was created, so nothing here is taken
      * from the buyer.
      *
+     * @param now when it was paid
      * @return true if this call recorded it, false if it was already recorded
      */
     public boolean recordPaid(String checkoutSessionId, String paymentIntentId, Map<String, String> metadata,
@@ -134,6 +135,14 @@ public class PostPurchaseService {
         Query query = new Query(Criteria.where("_id").is(postId));
         if (by < 0) query.addCriteria(Criteria.where("salesCount").gt(0));
         mongoTemplate.updateFirst(query, new Update().inc("salesCount", by), Posts.class);
+    }
+
+    /** Paid leases of this post (not exclusives) paid for after this time */
+    public List<PostPurchase> leasesPaidAfter(String postId, Instant time) {
+        return mongoTemplate.find(new Query(Criteria.where("postId").is(postId)
+            .and("status").is(PostPurchase.PAID)
+            .and("tier").ne(LicenseTier.EXCLUSIVE.name())
+            .and("createdAt").gt(time)), PostPurchase.class);
     }
 
     /** A chargeback removes access while it's open */

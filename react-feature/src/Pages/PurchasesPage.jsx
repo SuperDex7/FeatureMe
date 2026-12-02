@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import Header from "../Components/Header";
 import Footer from "../Components/Footer";
+import ReportPurchase from "../Components/ReportPurchase";
 import Icon from "../Components/ui/Icon";
 import { FILE_LABELS, downloadLicense, downloadPurchase, formatCents, getMyPurchases, saleError } from "../services/SalesService";
 import "../Styling/SalesPages.css";
@@ -104,6 +105,9 @@ function PurchasesPage() {
                         {downloading === `${item.purchaseId}-license` ? "Starting…" : "Licence"}
                       </button>
                     </span>
+                  )}
+                  {item.status !== "DISPUTED" && (
+                    <div className="fm-sales__item-report"><ReportPurchase postId={item.postId} /></div>
                   )}
                 </li>
               ))}

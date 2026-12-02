@@ -213,7 +213,7 @@ class StripeControllerWebhookTest {
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<java.util.Map<String, String>> meta = ArgumentCaptor.forClass(java.util.Map.class);
-        verify(sellingService).recordSale(eq("cs_9"), eq("pi_9"), meta.capture(), eq("Jane Doe"), eq(false));
+        verify(sellingService).recordSale(eq("cs_9"), eq("pi_9"), meta.capture(), eq("Jane Doe"), eq(false), any());
         assertThat(meta.getValue()).containsEntry("postId", "p1").containsEntry("buyerId", "b1");
         verify(subscriptionAccess, never()).apply(any(), any(), any(), any(), any());
     }
@@ -224,7 +224,7 @@ class StripeControllerWebhookTest {
         String payload = event(Stripe.API_VERSION, "checkout.session.completed", PURCHASE_SESSION.formatted("paid")
             .replace("\"metadata\"", "\"consent\":{\"terms_of_service\":\"accepted\"},\"metadata\""));
         send(payload, signature(payload)).andExpect(status().isOk());
-        verify(sellingService).recordSale(eq("cs_9"), eq("pi_9"), any(), eq("Jane Doe"), eq(true));
+        verify(sellingService).recordSale(eq("cs_9"), eq("pi_9"), any(), eq("Jane Doe"), eq(true), any());
     }
 
     @Test
@@ -232,11 +232,11 @@ class StripeControllerWebhookTest {
     void postPurchaseAsync() throws Exception {
         String pending = event(Stripe.API_VERSION, "checkout.session.completed", PURCHASE_SESSION.formatted("unpaid"));
         send(pending, signature(pending)).andExpect(status().isOk());
-        verify(sellingService, never()).recordSale(any(), any(), any(), any(), anyBoolean());
+        verify(sellingService, never()).recordSale(any(), any(), any(), any(), anyBoolean(), any());
 
         String paid = event(Stripe.API_VERSION, "checkout.session.async_payment_succeeded", PURCHASE_SESSION.formatted("paid"));
         send(paid, signature(paid)).andExpect(status().isOk());
-        verify(sellingService).recordSale(eq("cs_9"), eq("pi_9"), any(), any(), anyBoolean());
+        verify(sellingService).recordSale(eq("cs_9"), eq("pi_9"), any(), any(), anyBoolean(), any());
     }
 
     @Test
@@ -245,7 +245,7 @@ class StripeControllerWebhookTest {
         String payload = event(Stripe.API_VERSION, "checkout.session.expired", PURCHASE_SESSION.formatted("unpaid"));
         send(payload, signature(payload)).andExpect(status().isOk());
         verify(sellingService).checkoutExpired(eq("cs_9"), any());
-        verify(sellingService, never()).recordSale(any(), any(), any(), any(), anyBoolean());
+        verify(sellingService, never()).recordSale(any(), any(), any(), any(), anyBoolean(), any());
     }
 
     @Test
