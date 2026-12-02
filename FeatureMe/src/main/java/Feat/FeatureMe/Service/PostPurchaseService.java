@@ -135,6 +135,19 @@ public class PostPurchaseService {
         return mongoTemplate.find(new Query(Criteria.where("paymentIntentId").is(paymentIntentId)), PostPurchase.class);
     }
 
+    /** Paid sales up to this time with someone still to be paid (disputed and refunded ones wait or never pay) */
+    public List<PostPurchase> sharesDue(Instant soldBefore) {
+        return mongoTemplate.find(new Query(Criteria.where("status").is(PostPurchase.PAID)
+            .and("createdAt").lte(soldBefore)
+            .and("shares").elemMatch(Criteria.where("transferId").is(null).and("cents").gt(0))), PostPurchase.class);
+    }
+
+    /** Refunded sales where someone's part hasn't been taken back yet */
+    public List<PostPurchase> sharesToTakeBack() {
+        return mongoTemplate.find(new Query(Criteria.where("status").is(PostPurchase.REFUNDED)
+            .and("shares").elemMatch(Criteria.where("transferId").ne(null).and("reversed").is(false))), PostPurchase.class);
+    }
+
     public void markSharePaid(String purchaseId, String userId, String transferId) {
         mongoTemplate.updateFirst(new Query(Criteria.where("_id").is(purchaseId).and("shares.userId").is(userId)),
             new Update().set("shares.$.transferId", transferId), PostPurchase.class);

@@ -92,7 +92,7 @@ class SellingServiceTest {
         when(purchases.ownedTiers(anyString(), anyString())).thenReturn(EnumSet.noneOf(LicenseTier.class));
         when(purchases.paidPurchases(anyString(), anyString())).thenReturn(List.of());
         when(purchases.salesOf(anyString())).thenReturn(new PostPurchaseService.SalesSummary(0, 0));
-        when(stripe.createPostCheckout(any(), any(), anyString(), anyString(), anyString(), any(), any(),
+        when(stripe.createPostCheckout(any(), anyString(), anyString(), anyString(), any(), any(),
             anyString(), anyString(), any())).thenReturn(new StripeConnectGateway.Checkout("cs_1", "https://checkout.stripe.test/cs_1"));
         when(s3.privateDownloadUrl(anyString(), any(), any())).thenAnswer(i -> "https://signed/" + i.getArgument(0));
         org.mockito.Mockito.doAnswer(i -> { uploadedKeys.add(i.getArgument(0)); return null; })
@@ -312,7 +312,7 @@ class SellingServiceTest {
 
         ArgumentCaptor<SalePricing.Quote> quote = ArgumentCaptor.forClass(SalePricing.Quote.class);
         ArgumentCaptor<Map<String, String>> metadata = ArgumentCaptor.forClass(Map.class);
-        verify(stripe).createPostCheckout(quote.capture(), eq("acct_1"), eq("Night Drive"), eq("Premium lease"),
+        verify(stripe).createPostCheckout(quote.capture(), eq("Night Drive"), eq("Premium lease"),
             eq("seller"), eq("buyer@example.com"), metadata.capture(),
             eq("https://featureme.test/post/p1?purchase=success&tier=PREMIUM"), anyString(), isNull());
         assertThat(quote.getValue().priceCents()).isEqualTo(5000);
@@ -361,14 +361,14 @@ class SellingServiceTest {
         assertThatThrownBy(() -> selling.checkout("p1", "EXCLUSIVE", user("b2", "other")))
             .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.CONFLICT))
             .hasMessageContaining("checking out the exclusive");
-        verify(stripe, never()).createPostCheckout(any(), anyString(), anyString(), anyString(), anyString(), any(),
+        verify(stripe, never()).createPostCheckout(any(), anyString(), anyString(), anyString(), any(),
             any(), anyString(), anyString(), any());
     }
 
     @Test
     @DisplayName("if Stripe fails, the exclusive hold is let go")
     void exclusiveHoldReleasedOnStripeError() throws StripeException {
-        when(stripe.createPostCheckout(any(), anyString(), anyString(), anyString(), anyString(), any(), any(),
+        when(stripe.createPostCheckout(any(), anyString(), anyString(), anyString(), any(), any(),
             anyString(), anyString(), any())).thenThrow(new com.stripe.exception.ApiConnectionException("down"));
         assertThatThrownBy(() -> selling.checkout("p1", "EXCLUSIVE", buyer))
             .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.BAD_GATEWAY));
@@ -590,7 +590,7 @@ class SellingServiceTest {
         selling.checkout("p1", "BASIC", buyer);
         ArgumentCaptor<Map<String, String>> metadata = ArgumentCaptor.forClass(Map.class);
         ArgumentCaptor<String> message = ArgumentCaptor.forClass(String.class);
-        verify(stripe).createPostCheckout(any(), anyString(), anyString(), anyString(), anyString(), any(),
+        verify(stripe).createPostCheckout(any(), anyString(), anyString(), anyString(), any(),
             metadata.capture(), anyString(), anyString(), message.capture());
         assertThat(metadata.getValue()).containsEntry("termsVersion", SaleTerms.BUYER_VERSION);
         assertThat(message.getValue()).contains("Basic lease", "https://featureme.test/buyer-terms");
@@ -735,9 +735,12 @@ class SellingServiceTest {
     private PostPurchase splitSale(SaleShare... shares) {
         PostPurchase p = bought("BASIC", false);
         p.setCurrency("usd");
+        p.setPaymentIntentId("pi_1");
         p.setShares(new ArrayList<>(List.of(shares)));
         when(purchases.byPaymentIntent("pi_1")).thenReturn(List.of(p));
         when(purchases.findById("pur_1")).thenReturn(Optional.of(p));
+        when(purchases.sharesDue(any())).thenReturn(List.of(p));
+        p.setCreatedAt(PAID_AT);
         return p;
     }
 
@@ -763,13 +766,13 @@ class SellingServiceTest {
     }
 
     @Test
-    @DisplayName("a split checkout isn't sent to the author's account; everyone's cents add up, rounding to the author")
+    @DisplayName("a split checkout: everyone's cents add up, rounding to the author")
     @SuppressWarnings("unchecked")
     void splitCheckout() throws StripeException {
         splitPost(artist("a1", true), artist("a2", true));
         selling.checkout("p1", "BASIC", buyer);
         ArgumentCaptor<Map<String, String>> metadata = ArgumentCaptor.forClass(Map.class);
-        verify(stripe).createPostCheckout(any(), isNull(), anyString(), anyString(), anyString(), any(),
+        verify(stripe).createPostCheckout(any(), anyString(), anyString(), anyString(), any(),
             metadata.capture(), anyString(), anyString(), any());
         List<SaleShare> shares = PostPurchaseService.sharesFrom(metadata.getValue());
         // 85% of $25 is $21.25; 33% of it is $7.01 (rounded down), twice
@@ -804,25 +807,77 @@ class SellingServiceTest {
     void paysShares() throws StripeException {
         splitSale(share("s1", 1424, null), share("a1", 701, "tr_old"), share("a2", 0, null));
         when(stripe.chargeOf("pi_1")).thenReturn("ch_1");
-        when(stripe.transferShare("pi_1", "ch_1", "acct_s1", "s1", 1424, "usd")).thenReturn("tr_1");
-        selling.payShares("pi_1");
+        when(stripe.transferShare("pi_1", "ch_1", "acct_s1", "s1", 1424, "usd", PAID_AT)).thenReturn("tr_1");
+        selling.payDueShares(PAID_AT.plus(java.time.Duration.ofDays(8)));
         verify(purchases).markSharePaid("pur_1", "s1", "tr_1");
-        verify(stripe, org.mockito.Mockito.times(1)).transferShare(any(), any(), any(), any(), anyLong(), any());
+        verify(stripe, org.mockito.Mockito.times(1)).transferShare(any(), any(), any(), any(), anyLong(), any(), any());
     }
 
     @Test
-    @DisplayName("if one transfer fails the others still go, and the webhook is retried even though the sale is recorded")
+    @DisplayName("if one transfer fails the others still go, and it's tried again next time")
     void shareFailureRetried() throws StripeException {
         splitSale(share("s1", 1424, null), share("a1", 701, null));
         when(stripe.chargeOf("pi_1")).thenReturn("ch_1");
-        when(stripe.transferShare(any(), any(), eq("acct_s1"), any(), anyLong(), any()))
-            .thenThrow(new com.stripe.exception.ApiConnectionException("down"));
-        when(stripe.transferShare(any(), any(), eq("acct_a1"), any(), anyLong(), any())).thenReturn("tr_2");
-        when(purchases.recordPaid(anyString(), anyString(), any(), any(), anyBoolean(), any())).thenReturn(false);
-        assertThatThrownBy(() -> selling.recordSale("cs_1", "pi_1", paidMetadata("BASIC"), null, false, PAID_AT))
-            .isInstanceOf(IllegalStateException.class);
+        when(stripe.transferShare(any(), any(), eq("acct_s1"), any(), anyLong(), any(), any()))
+            .thenThrow(new com.stripe.exception.ApiConnectionException("down")).thenReturn("tr_1");
+        when(stripe.transferShare(any(), any(), eq("acct_a1"), any(), anyLong(), any(), any())).thenReturn("tr_2");
+        selling.payDueShares(PAID_AT);
         verify(purchases).markSharePaid("pur_1", "a1", "tr_2");
         verify(purchases, never()).markSharePaid(eq("pur_1"), eq("s1"), any());
+        selling.payDueShares(PAID_AT);
+        verify(purchases).markSharePaid("pur_1", "s1", "tr_1");
+    }
+
+    @Test
+    @DisplayName("nobody's paid when the sale is recorded, only once it's 7 days old")
+    void paidAfterHold() throws StripeException {
+        splitSale(share("s1", 2125, null));
+        when(purchases.recordPaid(anyString(), anyString(), any(), any(), anyBoolean(), any())).thenReturn(true);
+        selling.recordSale("cs_1", "pi_1", paidMetadata("BASIC"), null, false, PAID_AT);
+        verify(stripe, never()).transferShare(any(), any(), any(), any(), anyLong(), any(), any());
+        Instant now = PAID_AT.plusSeconds(1);
+        selling.payDueShares(now);
+        verify(purchases).sharesDue(now.minus(java.time.Duration.ofDays(7)));
+    }
+
+    @Test
+    @DisplayName("a sale with no split still pays the author by transfer")
+    @SuppressWarnings("unchecked")
+    void unsplitShare() throws StripeException {
+        selling.checkout("p1", "BASIC", buyer);
+        ArgumentCaptor<Map<String, String>> metadata = ArgumentCaptor.forClass(Map.class);
+        verify(stripe).createPostCheckout(any(), anyString(), anyString(), anyString(), any(), metadata.capture(),
+            anyString(), anyString(), any());
+        List<SaleShare> shares = PostPurchaseService.sharesFrom(metadata.getValue());
+        assertThat(shares).hasSize(1);
+        assertThat(shares.get(0).getAccountId()).isEqualTo("acct_1");
+        assertThat(shares.get(0).getCents()).isEqualTo(2125);
+    }
+
+    @Test
+    @DisplayName("a sale refunded while it's being paid is taken back")
+    void refundedWhilePaying() throws StripeException {
+        PostPurchase before = splitSale(share("s1", 1424, null));
+        PostPurchase after = bought("BASIC", false);
+        after.setStatus(PostPurchase.REFUNDED);
+        after.setShares(List.of(share("s1", 1424, "tr_1")));
+        when(stripe.chargeOf("pi_1")).thenReturn("ch_1");
+        when(stripe.transferShare(any(), any(), any(), any(), anyLong(), any(), any())).thenReturn("tr_1");
+        when(purchases.findById("pur_1")).thenReturn(Optional.of(before), Optional.of(after));
+        when(purchases.byPaymentIntent("pi_1")).thenReturn(List.of(after));
+        selling.payDueShares(PAID_AT);
+        verify(stripe).reverseTransfer("tr_1");
+    }
+
+    @Test
+    @DisplayName("a share that couldn't be taken back is tried again by the hourly job")
+    void takeBackRetried() throws StripeException {
+        PostPurchase p = splitSale(share("s1", 1424, "tr_1"));
+        p.setStatus(PostPurchase.REFUNDED);
+        when(purchases.sharesDue(any())).thenReturn(List.of());
+        when(purchases.sharesToTakeBack()).thenReturn(List.of(p));
+        selling.payDueShares(PAID_AT);
+        verify(purchases).markShareReversed("pur_1", "s1");
     }
 
     @Test
@@ -831,9 +886,9 @@ class SellingServiceTest {
         PostPurchase p = splitSale(share("s1", 1424, null));
         for (String status : List.of(PostPurchase.REFUNDED, PostPurchase.DISPUTED)) {
             p.setStatus(status);
-            selling.payShares("pi_1");
+            selling.payDueShares(PAID_AT.plus(java.time.Duration.ofDays(8)));
         }
-        verify(stripe, never()).transferShare(any(), any(), any(), any(), anyLong(), any());
+        verify(stripe, never()).transferShare(any(), any(), any(), any(), anyLong(), any(), any());
     }
 
     @Test
@@ -863,7 +918,7 @@ class SellingServiceTest {
         selling.recordSale("cs_3", "pi_1", metadata, null, false, PAID_AT.plusSeconds(5));
         verify(stripe).refundInFull("pi_1", "exclusive_already_sold", true);
         verify(purchases).markRefunded(eq("pi_1"), any());
-        verify(stripe, never()).transferShare(any(), any(), any(), any(), anyLong(), any());
+        verify(stripe, never()).transferShare(any(), any(), any(), any(), anyLong(), any(), any());
     }
 
     @Test

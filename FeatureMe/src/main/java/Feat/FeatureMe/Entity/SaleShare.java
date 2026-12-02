@@ -1,6 +1,6 @@
 package Feat.FeatureMe.Entity;
 
-/** One person's part of a split sale, and the Stripe transfer that paid it */
+/** One person's part of a sale, and the Stripe transfer that paid it */
 public class SaleShare {
 
     private String userId;

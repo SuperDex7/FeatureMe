@@ -58,7 +58,7 @@ public class PostPurchase {
     private long platformCutCents;
     /** The author's part (for a split sale, after the featured artists' shares) */
     private long sellerCents;
-    /** Everyone's part when the sale is split, author first (null when it isn't) */
+    /** Everyone's part, author first, paid by transfers after the hold (null on sales made before that) */
     private List<SaleShare> shares;
     private String currency;
 
@@ -116,12 +116,12 @@ public class PostPurchase {
     public void setSellerCents(long sellerCents) { this.sellerCents = sellerCents; }
     public List<SaleShare> getShares() { return shares; }
     public void setShares(List<SaleShare> shares) { this.shares = shares; }
-    public boolean split() { return shares != null && !shares.isEmpty(); }
+    public boolean paidByTransfers() { return shares != null && !shares.isEmpty(); }
 
     /** What this person earns from the sale, as its author or a featured artist */
     public long centsFor(String userId) {
         if (userId.equals(sellerId)) return sellerCents;
-        return !split() ? 0 : shares.stream().filter(s -> userId.equals(s.getUserId()))
+        return !paidByTransfers() ? 0 : shares.stream().filter(s -> userId.equals(s.getUserId()))
             .mapToLong(SaleShare::getCents).sum();
     }
 

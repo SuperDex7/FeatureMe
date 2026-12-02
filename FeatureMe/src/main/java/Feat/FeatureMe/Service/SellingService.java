@@ -118,7 +118,7 @@ public class SellingService {
         PostPurchaseService.SalesSummary sales = purchases.salesOf(user.getId());
         return new SellerStatus(account != null, ready, details, payouts, sales.sales(), sales.earnedCents(),
             pricing.platformFeePercent(), pricing.minPriceCents(), pricing.maxPriceCents(),
-            StripeConnectGateway.PAYOUT_DELAY_DAYS, hasAcceptedTerms(user), SaleTerms.SELLER_VERSION);
+            PAYOUT_HOLD_DAYS, hasAcceptedTerms(user), SaleTerms.SELLER_VERSION);
     }
 
     private boolean hasAcceptedTerms(User user) {
@@ -158,12 +158,6 @@ public class SellingService {
                 if (!saved) {
                     User fresh = mongoTemplate.findById(user.getId(), User.class);
                     account = fresh != null ? fresh.getStripeConnectAccountId() : account;
-                }
-            } else {
-                try {
-                    stripe.ensurePayoutDelay(account);
-                } catch (StripeException e) {
-                    System.err.println("Stripe: couldn't set the payout hold on " + account + ": " + e.getMessage());
                 }
             }
             return stripe.onboardingLink(account, frontendUrl + "/selling?refresh=1", frontendUrl + "/selling?done=1");
@@ -382,7 +376,7 @@ public class SellingService {
         return waiting.isEmpty() || author ? waiting : List.of("a featured artist");
     }
 
-    /** Everyone's part of one sale, author first; rounding goes to the author. Empty when it isn't split. */
+    /** Everyone's part of one sale, author first; rounding goes to the author */
     private static List<SaleShare> sharesOf(long sellerCents, SaleListing listing, User seller, Map<String, User> users) {
         List<SaleShare> shares = new ArrayList<>();
         long left = sellerCents;
@@ -392,9 +386,7 @@ public class SellingService {
             shares.add(new SaleShare(u.getId(), u.getUserName(), u.getStripeConnectAccountId(), cents));
             left -= cents;
         }
-        if (!shares.isEmpty()) {
-            shares.add(0, new SaleShare(seller.getId(), seller.getUserName(), seller.getStripeConnectAccountId(), left));
-        }
+        shares.add(0, new SaleShare(seller.getId(), seller.getUserName(), seller.getStripeConnectAccountId(), left));
         return shares;
     }
 
@@ -686,7 +678,7 @@ public class SellingService {
         metadata.put("serviceFeeCents", Long.toString(quote.serviceFeeCents()));
         metadata.put("platformCutCents", Long.toString(quote.platformCutCents()));
         List<SaleShare> shares = sharesOf(quote.sellerCents(), listing, seller, splitUsers);
-        metadata.put("sellerCents", Long.toString(shares.isEmpty() ? quote.sellerCents() : shares.get(0).getCents()));
+        metadata.put("sellerCents", Long.toString(shares.get(0).getCents()));
         for (int i = 0; i < shares.size(); i++) {
             metadata.put("share" + i, PostPurchaseService.shareMetadata(shares.get(i)));
         }
@@ -701,7 +693,7 @@ public class SellingService {
         String postUrl = frontendUrl + "/post/" + post.getId();
         StripeConnectGateway.Checkout checkout;
         try {
-            checkout = stripe.createPostCheckout(quote, shares.isEmpty() ? seller.getStripeConnectAccountId() : null,
+            checkout = stripe.createPostCheckout(quote,
                 truncate(post.getTitle(), 200), tier.displayName(), seller.getUserName(), buyer.getEmail(), metadata,
                 postUrl + "?purchase=success&tier=" + tier.name(), postUrl + "?purchase=canceled&tier=" + tier.name(),
                 termsMessage);
@@ -789,8 +781,7 @@ public class SellingService {
      * after the exclusive was paid for (for it, or for a lease) is refunded in
      * full; leases paid before it stay.
      *
-     * For a split sale it then pays everyone their part; if that fails it
-     * throws, so Stripe sends the webhook again and it's retried.
+     * Everyone's paid later, by payDueShares.
      *
      * @param paidAt when Stripe says it was paid (webhooks can arrive late or out of order)
      */
@@ -798,15 +789,14 @@ public class SellingService {
             String buyerName, boolean termsAccepted, Instant paidAt) {
         boolean recorded = purchases.recordPaid(sessionId, paymentIntentId, metadata, buyerName, termsAccepted,
             paidAt);
-        boolean keep = !recorded || settleExclusive(sessionId, paymentIntentId, metadata, paidAt);
-        if (keep) payShares(paymentIntentId);
+        if (recorded) settleExclusive(sessionId, paymentIntentId, metadata, paidAt);
         return recorded;
     }
 
-    /** @return false if this payment came after the exclusive was sold and is being refunded */
-    private boolean settleExclusive(String sessionId, String paymentIntentId, Map<String, String> metadata,
+    /** Takes a sold exclusive off sale, and refunds payments that came after it was sold */
+    private void settleExclusive(String sessionId, String paymentIntentId, Map<String, String> metadata,
             Instant paidAt) {
-        boolean split = metadata.get("share0") != null;
+        boolean byTransfers = metadata.get("share0") != null;
         String postId = metadata.get("postId");
         String buyerId = metadata.get("buyerId");
         if (LicenseTier.parse(metadata.get("tier")) != LicenseTier.EXCLUSIVE) {
@@ -814,11 +804,10 @@ public class SellingService {
             SaleListing sale = post == null ? null : post.getSale();
             if (sale != null && sale.soldExclusively() && sale.getExclusiveSoldAt() != null
                     && paidAt.isAfter(sale.getExclusiveSoldAt())) {
-                refundTooLate(paymentIntentId, split, postId, metadata.get("postTitle"),
+                refundTooLate(paymentIntentId, byTransfers, postId, metadata.get("postTitle"),
                     metadata.get("buyerUserName"), metadata.get("sellerUserName"));
-                return false;
             }
-            return true;
+            return;
         }
         boolean sold = mongoTemplate.updateFirst(
             new Query(Criteria.where("_id").is(postId).and("sale.exclusiveBuyerId").is(null)),
@@ -828,30 +817,29 @@ public class SellingService {
             Posts.class).getModifiedCount() > 0;
         if (!sold) {
             // Should never happen (the hold stops it), but never sell an exclusive twice
-            refundTooLate(paymentIntentId, split, postId, metadata.get("postTitle"), metadata.get("buyerUserName"),
+            refundTooLate(paymentIntentId, byTransfers, postId, metadata.get("postTitle"), metadata.get("buyerUserName"),
                 metadata.get("sellerUserName"));
-            return false;
+            return;
         }
         closeCheckouts(postId, Set.of(), sessionId);
         // Leases paid after this but recorded before it (Stripe doesn't promise the order)
         for (PostPurchase late : purchases.leasesPaidAfter(postId, paidAt)) {
-            refundTooLate(late.getPaymentIntentId(), late.split(), postId, late.getPostTitle(), late.getBuyerUserName(),
+            refundTooLate(late.getPaymentIntentId(), late.paidByTransfers(), postId, late.getPostTitle(), late.getBuyerUserName(),
                 late.getSellerUserName());
         }
-        return true;
     }
 
     /** Paid just after someone else bought the exclusive: all their money back */
-    private void refundTooLate(String paymentIntentId, boolean split, String postId, String title, String buyer, String seller) {
+    private void refundTooLate(String paymentIntentId, boolean byTransfers, String postId, String title, String buyer, String seller) {
         System.err.println("Selling: post " + postId + " was already sold exclusively; refunding " + paymentIntentId);
         try {
-            stripe.refundInFull(paymentIntentId, "exclusive_already_sold", split);
+            stripe.refundInFull(paymentIntentId, "exclusive_already_sold", byTransfers);
         } catch (StripeException e) {
             System.err.println("Stripe: REFUND NEEDED BY HAND for " + paymentIntentId + ": " + e.getMessage());
             return; // don't tell the buyer they were refunded
         }
         try {
-            // Now rather than when the refund webhook comes, so a repeated payment webhook can't pay anyone
+            // Now rather than when the refund webhook comes, so nobody can be paid for it
             recordRefund(paymentIntentId);
         } catch (RuntimeException e) {
             System.err.println("Selling: the refund webhook will finish " + paymentIntentId + ": " + e.getMessage());
@@ -862,40 +850,58 @@ public class SellingService {
         }
     }
 
-    /** Pays everyone their part of a split sale (nothing to do for other sales, or parts already paid) */
-    public void payShares(String paymentIntentId) {
-        for (PostPurchase p : purchases.byPaymentIntent(paymentIntentId)) {
-            if (!p.split() || !PostPurchase.PAID.equals(p.getStatus())) continue;
-            boolean failed = false;
+    /** Everyone's paid this many days after a sale, so a refund for a scam or a bad file usually comes first */
+    public static final long PAYOUT_HOLD_DAYS = 7;
+
+    /** Pays everyone whose hold is over, and retries anything that couldn't be paid or taken back before */
+    public void payDueShares(Instant now) {
+        for (PostPurchase due : purchases.sharesDue(now.minus(Duration.ofDays(PAYOUT_HOLD_DAYS)))) {
+            try {
+                payShares(due);
+            } catch (RuntimeException e) {
+                System.err.println("Selling: paying out sale " + due.getId() + " failed: " + e.getMessage());
+            }
+        }
+        for (PostPurchase refunded : purchases.sharesToTakeBack()) {
+            try {
+                reverseShares(refunded.getPaymentIntentId());
+            } catch (RuntimeException e) {
+                System.err.println("Selling: " + e.getMessage());
+            }
+        }
+    }
+
+    private void payShares(PostPurchase due) {
+        String paymentIntentId = due.getPaymentIntentId();
+        // Read again: it may have been refunded or disputed since it was listed
+        PostPurchase p = purchases.findById(due.getId()).orElse(null);
+        if (p != null && p.paidByTransfers() && PostPurchase.PAID.equals(p.getStatus())) {
             String charge = null;
             for (SaleShare share : p.getShares()) {
                 if (share.getTransferId() != null || share.getCents() <= 0) continue;
                 try {
                     if (charge == null) charge = stripe.chargeOf(paymentIntentId);
                     String transfer = stripe.transferShare(paymentIntentId, charge, share.getAccountId(),
-                        share.getUserId(), share.getCents(), p.getCurrency());
+                        share.getUserId(), share.getCents(), p.getCurrency(), p.getCreatedAt());
                     purchases.markSharePaid(p.getId(), share.getUserId(), transfer);
                 } catch (StripeException e) {
-                    failed = true;
                     System.err.println("Stripe: couldn't pay " + share.getUserName() + " " + share.getCents()
-                        + " cents of " + paymentIntentId + ": " + e.getMessage());
+                        + " cents of " + paymentIntentId + " (will try again): " + e.getMessage());
                 }
             }
             // Refunded while this was paying out: take back what just went
             PostPurchase now = purchases.findById(p.getId()).orElse(p);
             if (PostPurchase.REFUNDED.equals(now.getStatus())) {
                 reverseShares(paymentIntentId);
-            } else if (failed) {
-                throw new IllegalStateException("Some shares of " + paymentIntentId + " weren't paid; trying again later");
             }
         }
     }
 
-    /** Takes back everyone's part of a refunded split sale */
+    /** Takes back everyone's part of a refunded sale (only what's been paid) */
     private void reverseShares(String paymentIntentId) {
         boolean failed = false;
         for (PostPurchase p : purchases.byPaymentIntent(paymentIntentId)) {
-            if (!p.split() || !PostPurchase.REFUNDED.equals(p.getStatus())) continue;
+            if (!p.paidByTransfers() || !PostPurchase.REFUNDED.equals(p.getStatus())) continue;
             for (SaleShare share : p.getShares()) {
                 if (share.getTransferId() == null || share.isReversed()) continue;
                 try {
@@ -913,7 +919,7 @@ public class SellingService {
         }
     }
 
-    /** A full refund (or lost dispute): access goes, everyone's part of a split sale is taken back, and a refunded exclusive goes back on sale */
+    /** A full refund (or lost dispute): access goes, anything already paid out for it is taken back, and a refunded exclusive goes back on sale */
     public int recordRefund(String paymentIntentId) {
         List<PostPurchase> changed = purchases.markRefunded(paymentIntentId, Instant.now());
         for (PostPurchase p : changed) {

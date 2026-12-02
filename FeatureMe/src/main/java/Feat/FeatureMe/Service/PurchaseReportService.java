@@ -20,9 +20,9 @@ import Feat.FeatureMe.Entity.User;
 
 /**
  * "Not as described" reports from buyers. Stored for review and, if
- * app.reports-email is set, emailed there. Creators' payouts are held for a
- * week (StripeConnectGateway.PAYOUT_DELAY_DAYS), so a refund can still come
- * out of the sale.
+ * app.reports-email is set, emailed there. Creators are paid a week
+ * after the sale (SellingService.PAYOUT_HOLD_DAYS), so a refund before then
+ * has nothing to take back.
  */
 @Service
 public class PurchaseReportService {
@@ -78,8 +78,8 @@ public class PurchaseReportService {
         String body = "<p><b>" + esc(r.getReporterUserName()) + "</b> reported <b>" + esc(r.getPostTitle())
             + "</b> by " + esc(r.getSellerUserName()) + " (post " + esc(r.getPostId()) + ").</p>"
             + "<p>Reason: " + esc(r.getReason()) + "</p><p>" + esc(r.getDetails()) + "</p>"
-            + "<p>Refund from the Stripe dashboard if it's valid (reverse the transfer and refund the "
-            + "application fee).</p>";
+            + "<p>Refund from the Stripe dashboard if it's valid. If the creator has been paid, "
+            + "their part is taken back automatically.</p>";
         try {
             new Resend(resendKey).emails().send(CreateEmailOptions.builder()
                 .from("Reports@featureme.co").to(reportsEmail)

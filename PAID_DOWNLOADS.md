@@ -4,8 +4,8 @@ Creators sell licences for their posts: Basic lease (MP3), Premium lease
 (MP3 + WAV), Stems lease (MP3 + WAV + stems ZIP) and Exclusive rights, each
 with its own price. Buyers pay the price plus a service fee, creators get 85%
 of the price, and FeatureMe keeps 15% plus the service fee (which covers
-Stripe's card fee). Payments use Stripe Connect (Express accounts and
-destination charges).
+Stripe's card fee). Payments use Stripe Connect (Express accounts,
+separate charges and transfers).
 
 The creator uploads one master (WAV or MP3). The server makes the public
 preview (the full song at 128 kbps, or a 60-second clip) and the buyers' MP3
@@ -17,19 +17,25 @@ it is refunded automatically. Checkout takes cards only (with Apple Pay and
 Google Pay), since the service fee is sized for card fees. Creators change
 prices or take a post off sale on the Selling page. Each purchase comes with a licence PDF
 (standard template in `LicenseTier.java` and `LicensePdf.java`; have a lawyer
-read it before launch). Creators' payouts are held for 7 days so refunds for
-bad files can come out of the sale.
+read it before launch). Buyers pay FeatureMe, and an hourly
+job sends creators their part 7 days later (`SellingService.PAYOUT_HOLD_DAYS`),
+so a refund before then has nothing to take back. Disputed sales aren't paid
+until the dispute is won.
 
 Creators can share their 85% with the artists featured on a post: a percentage
 each, set when the post is made and shown before the artist accepts. It can't
 change afterwards. Declining (or deleting the account) gives the share back to
 the author. The post can't be bought until every feature request is answered
-and everyone with a share has payouts set up. A split sale is charged to
-FeatureMe's own Stripe account and each person is paid by a transfer when the
-payment webhook arrives; a failed transfer makes the webhook fail, so Stripe
-sends it again. Refunds and lost disputes reverse the transfers. A reversal
-can fail if the artist's Stripe balance is too low; it's logged as
-"REVERSE BY HAND if this keeps failing".
+and everyone with a share has payouts set up. Each person is paid by their own
+transfer. Refunds and lost disputes reverse transfers that were already made.
+A transfer or reversal that fails (say, the creator's Stripe balance is too
+low) is tried again every hour; reversals are logged as "REVERSE BY HAND if
+this keeps failing".
+
+The held money sits in FeatureMe's own Stripe balance, which Stripe pays out to
+FeatureMe's bank automatically. Before launch, set FeatureMe's own payouts to
+manual (or set a minimum balance) so money owed to creators and refunds isn't
+paid out early.
 
 These steps are done once, in the Stripe and AWS dashboards, before turning it
 on in production.
@@ -134,15 +140,17 @@ All optional (defaults shown), in `application.properties` or the environment:
 
 ## Refunds and disputes
 
-- Refund from the Stripe dashboard with **"Reverse the transfer"** and
-  **"Refund application fee"** ticked, so the creator's share and FeatureMe's
-  cut both come back. A full refund removes the buyer's files and licence and
+- Refund the payment in full from the Stripe dashboard. If the creator has
+  already been paid, the server takes their part back. (Sales made before
+  payouts used transfers need "Reverse the transfer" and "Refund application
+  fee" ticked.) A full refund removes the buyer's files and licence and
   takes the sale off the post's count; refunding an exclusive puts the post
   back on sale.
 - Buyer reports land in the `purchase_reports` collection (and `REPORTS_EMAIL`).
-- With destination charges FeatureMe is responsible for chargebacks. An open
-  dispute pauses the buyer's download; if it's lost, reverse the transfer to
-  the creator from the dashboard.
+- A partial refund changes nothing here: creators still get their whole part.
+- FeatureMe is responsible for chargebacks. An open dispute pauses the buyer's
+  download and the creators' pay; if it's lost, the server takes back anything
+  already paid.
 
 ## Before launch
 

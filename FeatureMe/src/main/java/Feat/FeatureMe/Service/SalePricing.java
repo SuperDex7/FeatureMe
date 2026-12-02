@@ -43,7 +43,7 @@ public class SalePricing {
     /** What one sale costs and where the money goes */
     public record Quote(long priceCents, long serviceFeeCents, long totalCents, long platformCutCents,
             long sellerCents, String currency) {
-        /** What FeatureMe keeps from the payment before Stripe's fee (Stripe's application fee) */
+        /** What FeatureMe keeps from the payment before Stripe's fee */
         public long applicationFeeCents() {
             return platformCutCents + serviceFeeCents;
         }

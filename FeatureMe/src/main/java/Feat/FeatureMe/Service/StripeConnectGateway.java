@@ -16,9 +16,9 @@ import com.stripe.model.checkout.Session;
 import com.stripe.net.RequestOptions;
 import com.stripe.param.AccountCreateParams;
 import com.stripe.param.AccountLinkCreateParams;
-import com.stripe.param.AccountUpdateParams;
 import com.stripe.param.RefundCreateParams;
 import com.stripe.param.TransferCreateParams;
+import com.stripe.param.TransferListParams;
 import com.stripe.param.TransferReversalCollectionCreateParams;
 import com.stripe.param.checkout.SessionCreateParams;
 
@@ -27,9 +27,9 @@ import com.stripe.param.checkout.SessionCreateParams;
  * tested without Stripe.
  *
  * Creators get Stripe Express accounts: Stripe runs their sign-up (identity,
- * bank details, tax forms) and their payouts. Sales are destination charges:
- * the payment is made on FeatureMe's account, Stripe moves the creator's share
- * to their account, and FeatureMe keeps the application fee.
+ * bank details, tax forms) and their payouts. Sales are separate
+ * charges and transfers: the payment is made on FeatureMe's account, and after
+ * the hold each person's part is transferred to theirs. FeatureMe keeps the rest.
  */
 @Component
 public class StripeConnectGateway {
@@ -55,42 +55,9 @@ public class StripeConnectGateway {
                 .setTransfers(AccountCreateParams.Capabilities.Transfers.builder().setRequested(true).build())
                 .build())
             .setBusinessProfile(profile.build())
-            .setSettings(AccountCreateParams.Settings.builder()
-                .setPayouts(AccountCreateParams.Settings.Payouts.builder()
-                    .setSchedule(AccountCreateParams.Settings.Payouts.Schedule.builder()
-                        .setDelayDays(PAYOUT_DELAY_DAYS)
-                        .setInterval(AccountCreateParams.Settings.Payouts.Schedule.Interval.DAILY)
-                        .build())
-                    .build())
-                .build())
             .putMetadata("featuremeUserId", userId)
             .build();
         return Account.create(params).getId();
-    }
-
-    /**
-     * Creators' money waits this many days before it's paid out, so a refund
-     * for a scam or a bad file can still come out of the sale.
-     */
-    public static final long PAYOUT_DELAY_DAYS = 7;
-
-    /** Puts the payout hold on an account made before it existed */
-    public void ensurePayoutDelay(String accountId) throws StripeException {
-        Account account = Account.retrieve(accountId);
-        Long current = account.getSettings() == null || account.getSettings().getPayouts() == null
-            || account.getSettings().getPayouts().getSchedule() == null
-            ? null : account.getSettings().getPayouts().getSchedule().getDelayDays();
-        if (current != null && current >= PAYOUT_DELAY_DAYS) return;
-        account.update(AccountUpdateParams.builder()
-            .setSettings(AccountUpdateParams.Settings.builder()
-                .setPayouts(AccountUpdateParams.Settings.Payouts.builder()
-                    .setSchedule(AccountUpdateParams.Settings.Payouts.Schedule.builder()
-                        .setDelayDays(PAYOUT_DELAY_DAYS)
-                        .setInterval(AccountUpdateParams.Settings.Payouts.Schedule.Interval.DAILY)
-                        .build())
-                    .build())
-                .build())
-            .build());
     }
 
     static boolean isPublicUrl(String url) {
@@ -130,23 +97,16 @@ public class StripeConnectGateway {
 
     /**
      * Checkout for one licence of a post. The buyer sees two lines (the
-     * licence and the service fee); the creator's share goes to their account
-     * and the rest stays with FeatureMe. When a sale is split, sellerAccountId
-     * is null: the whole payment goes to FeatureMe, and transferShare pays each
-     * person their part afterwards. With a termsMessage the buyer has to
+     * licence and the service fee). The whole payment goes to FeatureMe, and
+     * transferShare pays each person their part once the hold is over. With a termsMessage the buyer has to
      * tick it before paying (Stripe refuses this unless a terms of service URL
      * is set in its dashboard).
      */
-    public Checkout createPostCheckout(SalePricing.Quote quote, String sellerAccountId, String postTitle,
+    public Checkout createPostCheckout(SalePricing.Quote quote, String postTitle,
             String licenseName, String sellerUserName, String buyerEmail, Map<String, String> metadata,
             String successUrl, String cancelUrl, String termsMessage) throws StripeException {
         SessionCreateParams.PaymentIntentData.Builder payment = SessionCreateParams.PaymentIntentData.builder()
             .setDescription("FeatureMe: " + postTitle + " by " + sellerUserName + " (" + licenseName + ")");
-        if (sellerAccountId != null) {
-            payment.setApplicationFeeAmount(quote.applicationFeeCents())
-                .setTransferData(SessionCreateParams.PaymentIntentData.TransferData.builder()
-                    .setDestination(sellerAccountId).build());
-        }
         // The payment only carries ids; the full details stay on the session
         for (String key : new String[] { "kind", "postId", "tier", "buyerId", "sellerId" }) {
             if (metadata.get(key) != null) payment.putMetadata(key, metadata.get(key));
@@ -191,15 +151,16 @@ public class StripeConnectGateway {
     }
 
     /**
-     * Gives the buyer all their money back, taking the creator's share and
-     * FeatureMe's fee back too. Asking twice for the same payment refunds it once.
-     * A split payment has neither on it; its transfers are reversed one by one.
+     * Gives the buyer all their money back. Asking twice for the same payment
+     * refunds it once. Sales made before everyone was paid by transfers took the
+     * creator's share with the charge, so theirs (and the fee) comes back here;
+     * later sales' transfers are reversed one by one.
      */
-    public void refundInFull(String paymentIntentId, String reason, boolean split) throws StripeException {
+    public void refundInFull(String paymentIntentId, String reason, boolean byTransfers) throws StripeException {
         RefundCreateParams.Builder refund = RefundCreateParams.builder()
             .setPaymentIntent(paymentIntentId)
             .putMetadata("reason", reason);
-        if (!split) {
+        if (!byTransfers) {
             refund.setReverseTransfer(true).setRefundApplicationFee(true);
         }
         Refund.create(refund.build(), RequestOptions.builder().setIdempotencyKey("refund-" + paymentIntentId).build());
@@ -211,13 +172,22 @@ public class StripeConnectGateway {
     }
 
     /**
-     * Pays one person's part of a split sale out of the buyer's payment.
-     * Asking twice for the same payment and person pays once.
+     * Pays one person's part of a sale out of the buyer's payment. Asking twice
+     * for the same payment and person pays once: Stripe's idempotency keys
+     * only last a day or so, so past transfers are looked up too.
      *
+     * @param soldAt when the buyer paid
      * @return the transfer's id
      */
     public String transferShare(String paymentIntentId, String chargeId, String accountId, String userId, long cents,
-            String currency) throws StripeException {
+            String currency, Instant soldAt) throws StripeException {
+        TransferListParams since = TransferListParams.builder().setDestination(accountId).setLimit(100L)
+            .setCreated(TransferListParams.Created.builder().setGte(soldAt.getEpochSecond()).build()).build();
+        for (Transfer earlier : Transfer.list(since).autoPagingIterable()) {
+            if (chargeId.equals(earlier.getSourceTransaction()) && userId.equals(earlier.getMetadata().get("userId"))) {
+                return earlier.getId();
+            }
+        }
         return Transfer.create(TransferCreateParams.builder()
             .setAmount(cents)
             .setCurrency(currency)

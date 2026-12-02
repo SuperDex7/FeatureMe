@@ -11,7 +11,7 @@ const STEPS = [
   { title: "Agree to the seller terms", text: "The short version: only sell music that's yours, with no uncleared samples." },
   { title: "Set up payouts", text: "Stripe asks for your details and bank account. It takes a few minutes, and FeatureMe never sees your bank details." },
   { title: "Choose Sell licences on a post", text: "Upload the full-quality WAV, add stems if you have them, and price each licence: Basic, Premium, Stems and Exclusive." },
-  { title: "Get paid", text: "Each sale goes to your Stripe account and is paid out to your bank after a short hold." },
+  { title: "Get paid", text: "Your part of each sale is sent to your Stripe account after 7 days, then paid out to your bank." },
 ];
 const TIER_NAMES = { BASIC: "Basic lease", PREMIUM: "Premium lease", STEMS: "Stems lease", EXCLUSIVE: "Exclusive rights" };
 
@@ -102,7 +102,7 @@ function SellingPage() {
                     <div><strong>{formatCents(status.earnedCents)}</strong><span>earned</span></div>
                   </div>
                   <p className="fm-sales__muted">
-                    Money from each sale is held for {status.payoutDelayDays ?? 7} days before Stripe pays it out, so a refund for a bad file can still come out of the sale.
+                    Money from each sale is held for {status.payoutDelayDays ?? 7} days in case of a refund, then sent to your Stripe account. It&apos;s held longer while a payment dispute is open.
                   </p>
                   <div className="fm-sales__actions">
                     {status.termsAccepted && <a href="/create-post" className="fm-btn fm-btn--primary">Sell a new post</a>}
