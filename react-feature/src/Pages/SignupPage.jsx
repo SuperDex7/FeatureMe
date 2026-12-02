@@ -269,6 +269,9 @@ function SignupPage() {
           <button type="submit" className="fm-btn fm-btn--primary fm-auth__submit" disabled={!step1Ready || busy}>
             {busy ? "Sending code…" : "Continue"}
           </button>
+          <p className="fm-auth__legal">
+            By continuing, you agree to the <a href="/terms" target="_blank" rel="noopener">Terms of Service</a> and acknowledge the <a href="/privacy-policy" target="_blank" rel="noopener">Privacy Policy</a>.
+          </p>
         </form>
       </AuthLayout>
     );

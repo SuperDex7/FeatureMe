@@ -67,7 +67,7 @@ function PrivacyPage() {
               <li>To track post views, likes, downloads, and comments for analytics purposes (available to post creators with premium subscriptions)</li>
               <li>To provide personalized features such as showing posts you've liked and users you follow</li>
               <li>To detect, prevent, and address technical issues and security threats</li>
-              <li>To enforce our <a href="/seller-terms">seller terms</a> and <a href="/buyer-terms">buyer terms</a> and protect our rights</li>
+              <li>To enforce our <a href="/terms">terms of service</a>, <a href="/seller-terms">seller terms</a> and <a href="/buyer-terms">buyer terms</a>, and protect our rights</li>
               <li>To comply with legal obligations</li>
             </ul>
           </section>

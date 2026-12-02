@@ -10,7 +10,8 @@ import {
   Image,
   KeyboardAvoidingView,
   Platform,
-  ActivityIndicator
+  ActivityIndicator,
+  Linking,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as ImagePicker from 'expo-image-picker';
@@ -920,6 +921,13 @@ export default function SignupPage() {
           </View>
         </View>
         
+        <Text style={styles.legalText}>
+          By creating an account, you agree to the{' '}
+          <Text style={styles.legalLink} onPress={() => Linking.openURL('https://featureme.co/terms')}>Terms of Service</Text>
+          {' '}and acknowledge the{' '}
+          <Text style={styles.legalLink} onPress={() => Linking.openURL('https://featureme.co/privacy-policy')}>Privacy Policy</Text>.
+        </Text>
+
         <View style={styles.signupActions}>
           <TouchableOpacity style={styles.backBtn} onPress={handleBack}>
             <Text style={styles.backBtnText}>Back to Form</Text>
@@ -1136,6 +1144,16 @@ const styles = StyleSheet.create({
   },
   disabledBtn: {
     opacity: 0.6,
+  },
+  legalText: {
+    color: 'rgba(243, 243, 247, 0.7)',
+    fontSize: 12,
+    textAlign: 'center',
+    marginBottom: 12,
+  },
+  legalLink: {
+    color: '#4fd1c5',
+    textDecorationLine: 'underline',
   },
   btnText: {
     color: '#fff',
