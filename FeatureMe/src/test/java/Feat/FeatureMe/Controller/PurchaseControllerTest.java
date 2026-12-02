@@ -78,7 +78,7 @@ class PurchaseControllerTest {
     void quoteIsPublic() throws Exception {
         when(selling.listing(eq("p1"), any())).thenReturn(new SellingService.ListingView("FOR_SALE", 3, "FULL", false,
             List.of(new SellingService.TierOffer("BASIC", "Basic lease", 300, 46, 346, 255, List.of("MP3"), List.of("x"))),
-            "usd"));
+            "usd", List.of()));
         mockMvc.perform(get("/api/purchases/quote/p1"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.salesCount").value(3))
@@ -93,6 +93,7 @@ class PurchaseControllerTest {
             .andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/purchases/download/p1")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/purchases/seller")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/purchases/my-splits").param("ids", "p1")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/purchases/seller/listings")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/purchases/license/pur_1")).andExpect(status().isUnauthorized());
         mockMvc.perform(post("/api/purchases/report/p1").with(csrf()).contentType("application/json")

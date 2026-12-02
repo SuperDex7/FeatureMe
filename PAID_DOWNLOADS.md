@@ -20,6 +20,17 @@ prices or take a post off sale on the Selling page. Each purchase comes with a l
 read it before launch). Creators' payouts are held for 7 days so refunds for
 bad files can come out of the sale.
 
+Creators can share their 85% with the artists featured on a post: a percentage
+each, set when the post is made and shown before the artist accepts. It can't
+change afterwards. Declining (or deleting the account) gives the share back to
+the author. The post can't be bought until every feature request is answered
+and everyone with a share has payouts set up. A split sale is charged to
+FeatureMe's own Stripe account and each person is paid by a transfer when the
+payment webhook arrives; a failed transfer makes the webhook fail, so Stripe
+sends it again. Refunds and lost disputes reverse the transfers. A reversal
+can fail if the artist's Stripe balance is too low; it's logged as
+"REVERSE BY HAND if this keeps failing".
+
 These steps are done once, in the Stripe and AWS dashboards, before turning it
 on in production.
 

@@ -11,6 +11,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 
 import org.bson.BsonString;
@@ -128,5 +129,31 @@ class PostPurchaseServiceTest {
             .thenReturn(UpdateResult.acknowledged(0, 0L, null));
         assertThat(purchases.markRefunded("pi_1", Instant.EPOCH)).isEmpty();
         assertThat(purchases.markRefunded(null, Instant.EPOCH)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("shares survive the trip through Stripe's metadata, odd names included")
+    void shareMetadata() {
+        Feat.FeatureMe.Entity.SaleShare share = new Feat.FeatureMe.Entity.SaleShare("u1", "a|b.c", "acct_9", 701);
+        Feat.FeatureMe.Entity.SaleShare back = PostPurchaseService
+            .sharesFrom(Map.of("share0", PostPurchaseService.shareMetadata(share))).get(0);
+        assertThat(back.getUserId()).isEqualTo("u1");
+        assertThat(back.getUserName()).isEqualTo("a|b.c");
+        assertThat(back.getAccountId()).isEqualTo("acct_9");
+        assertThat(back.getCents()).isEqualTo(701);
+        assertThat(PostPurchaseService.sharesFrom(Map.of())).isNull();
+    }
+
+    @Test
+    @DisplayName("each person's earnings are their own part")
+    void centsFor() {
+        PostPurchase p = new PostPurchase();
+        p.setSellerId("s1");
+        p.setSellerCents(1424);
+        p.setShares(List.of(new Feat.FeatureMe.Entity.SaleShare("s1", "seller", "acct_1", 1424),
+            new Feat.FeatureMe.Entity.SaleShare("a1", "artist", "acct_2", 701)));
+        assertThat(p.centsFor("s1")).isEqualTo(1424);
+        assertThat(p.centsFor("a1")).isEqualTo(701);
+        assertThat(p.centsFor("other")).isZero();
     }
 }

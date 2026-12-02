@@ -438,6 +438,8 @@ public class MongoIndexConfig implements CommandLineRunner {
                                             .named("purchase_payment_idx"));
             indexOps.ensureIndex(new Index().on("sellerId", org.springframework.data.domain.Sort.Direction.ASC)
                                             .named("purchase_seller_idx"));
+            indexOps.ensureIndex(new Index().on("shares.userId", org.springframework.data.domain.Sort.Direction.ASC)
+                                            .named("purchase_share_user_idx"));
         } catch (Exception e) {
             System.err.println("Error creating post purchase indexes: " + e.getMessage());
         }

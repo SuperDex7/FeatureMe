@@ -20,6 +20,7 @@ import com.mongodb.client.result.UpdateResult;
 import Feat.FeatureMe.Dto.NotificationsDTO;
 import Feat.FeatureMe.Entity.PostPurchase;
 import Feat.FeatureMe.Entity.Posts;
+import Feat.FeatureMe.Entity.SaleShare;
 
 /**
  * Purchase records. Every write is a single atomic MongoDB update, and a
@@ -79,6 +80,7 @@ public class PostPurchaseService {
             .setOnInsert("serviceFeeCents", parseCents(metadata.get("serviceFeeCents")))
             .setOnInsert("platformCutCents", parseCents(metadata.get("platformCutCents")))
             .setOnInsert("sellerCents", parseCents(metadata.get("sellerCents")))
+            .setOnInsert("shares", sharesFrom(metadata))
             .setOnInsert("currency", metadata.getOrDefault("currency", "usd"))
             .setOnInsert("status", PostPurchase.PAID)
             .setOnInsert("createdAt", now)
@@ -101,8 +103,46 @@ public class PostPurchaseService {
                     buyer + " bought " + (tier == null ? "" : "the " + tier.displayName() + " of ")
                         + "'" + metadata.get("postTitle") + "'", NotificationsDTO.NotiType.POST);
             }
+            List<SaleShare> shares = sharesFrom(metadata);
+            if (shares != null) {
+                for (SaleShare share : shares) {
+                    if (share.getUserId().equals(metadata.get("sellerId"))) continue;
+                    notificationService.notify(share.getUserName(), metadata.get("postId"), seller,
+                        "You earned " + LicensePdf.dollars(share.getCents()) + " from a sale of '"
+                            + metadata.get("postTitle") + "'", NotificationsDTO.NotiType.POST);
+                }
+            }
         }
         return inserted;
+    }
+
+    /** Metadata for a share: "userId|accountId|cents|userName", under share0, share1, ... */
+    public static String shareMetadata(SaleShare s) {
+        return s.getUserId() + "|" + s.getAccountId() + "|" + s.getCents() + "|" + s.getUserName();
+    }
+
+    static List<SaleShare> sharesFrom(Map<String, String> metadata) {
+        List<SaleShare> shares = new java.util.ArrayList<>();
+        for (int i = 0; metadata.get("share" + i) != null; i++) {
+            String[] parts = metadata.get("share" + i).split("\\|", 4);
+            shares.add(new SaleShare(parts[0], parts[3], parts[1], parseCents(parts[2])));
+        }
+        return shares.isEmpty() ? null : shares;
+    }
+
+    public List<PostPurchase> byPaymentIntent(String paymentIntentId) {
+        if (paymentIntentId == null) return List.of();
+        return mongoTemplate.find(new Query(Criteria.where("paymentIntentId").is(paymentIntentId)), PostPurchase.class);
+    }
+
+    public void markSharePaid(String purchaseId, String userId, String transferId) {
+        mongoTemplate.updateFirst(new Query(Criteria.where("_id").is(purchaseId).and("shares.userId").is(userId)),
+            new Update().set("shares.$.transferId", transferId), PostPurchase.class);
+    }
+
+    public void markShareReversed(String purchaseId, String userId) {
+        mongoTemplate.updateFirst(new Query(Criteria.where("_id").is(purchaseId).and("shares.userId").is(userId)),
+            new Update().set("shares.$.reversed", true), PostPurchase.class);
     }
 
     /**
@@ -199,19 +239,23 @@ public class PostPurchaseService {
         return mongoTemplate.findDistinct(query, "postId", PostPurchase.class, String.class);
     }
 
-    /** A creator's sales, newest first (refunded ones included, marked as such) */
+    private static Criteria earnedBy(String userId) {
+        return new Criteria().orOperator(Criteria.where("sellerId").is(userId), Criteria.where("shares.userId").is(userId));
+    }
+
+    /** Sales a creator earns from (as author or featured artist), newest first, refunded ones included */
     public List<PostPurchase> recentSales(String sellerId, int page, int size) {
-        return mongoTemplate.find(new Query(Criteria.where("sellerId").is(sellerId))
+        return mongoTemplate.find(new Query(earnedBy(sellerId))
             .with(Sort.by(Sort.Direction.DESC, "createdAt")).skip((long) page * size).limit(size), PostPurchase.class);
     }
 
-    /** A creator's sales: count and their share, in cents */
+    /** Sales a creator earns from: count and their part, in cents */
     public record SalesSummary(long sales, long earnedCents) { }
 
     public SalesSummary salesOf(String sellerId) {
-        List<PostPurchase> sales = mongoTemplate.find(new Query(Criteria.where("sellerId").is(sellerId)
+        List<PostPurchase> sales = mongoTemplate.find(new Query(earnedBy(sellerId)
             .and("status").is(PostPurchase.PAID)), PostPurchase.class);
-        return new SalesSummary(sales.size(), sales.stream().mapToLong(PostPurchase::getSellerCents).sum());
+        return new SalesSummary(sales.size(), sales.stream().mapToLong(p -> p.centsFor(sellerId)).sum());
     }
 
     private static long parseCents(String value) {

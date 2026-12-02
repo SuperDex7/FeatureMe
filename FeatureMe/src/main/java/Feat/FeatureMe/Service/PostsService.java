@@ -273,6 +273,11 @@ public class PostsService {
             post.setFeatures(new ArrayList<>());
         }
         post.getFeatures().add(approverUserName);
+        // Accepting also agrees to their share of the sales
+        if (post.getSale() != null) {
+            post.getSale().getSplits().stream().filter(s -> approver.getId().equals(s.getUserId()))
+                .forEach(s -> s.setAcceptedAt(Instant.now()));
+        }
         
         // Add post to user's featuredOn list
         if (approver.getFeaturedOn() == null) {
@@ -318,6 +323,10 @@ public class PostsService {
         
         // Remove from pending features
         post.getPendingFeatures().remove(rejecterUserName);
+        // Not on the track, so no share of it
+        if (post.getSale() != null) {
+            post.getSale().getSplits().removeIf(s -> rejecter.getId().equals(s.getUserId()));
+        }
         
         // Check if there are remaining pending features
         if (post.getPendingFeatures().isEmpty()) {

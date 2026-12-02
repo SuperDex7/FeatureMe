@@ -22,6 +22,7 @@ export default function PendingFeaturesScreen() {
   const [error, setError] = useState('');
   const [currentUser, setCurrentUser] = useState(null);
   const [processing, setProcessing] = useState(null);
+  const [splits, setSplits] = useState({}); // post id -> your share of the sales; null if it couldn't be loaded
 
   useEffect(() => {
     fetchPendingRequests();
@@ -41,7 +42,19 @@ export default function PendingFeaturesScreen() {
     try {
       setLoading(true);
       const response = await api.get('/posts/pending-features');
-      setPendingRequests(response.data || []);
+      const list = response.data || [];
+      // Your share of the sales is shown before you can accept
+      const forSale = list.filter((r) => r.saleStatus).map((r) => r.id);
+      if (forSale.length > 0) {
+        try {
+          const mine = await api.get('/purchases/my-splits', { params: { ids: forSale.join(',') } });
+          setSplits(Object.fromEntries(mine.data.map((s) => [s.postId, s])));
+        } catch (err) {
+          console.error('Error fetching sale shares:', err);
+          setSplits(null);
+        }
+      }
+      setPendingRequests(list);
       setError('');
     } catch (err) {
       console.error('Error fetching pending requests:', err);
@@ -286,12 +299,25 @@ export default function PendingFeaturesScreen() {
                 )}
               </View>
 
+              {request.saleStatus && (
+                <View style={styles.featuresInfo}>
+                  <Text style={styles.featuresLabel}>Your share of sales:</Text>
+                  <Text style={styles.featuresList}>
+                    {splits === null
+                      ? "Couldn't load it. Reopen this page before you approve."
+                      : splits[request.id]
+                        ? `${splits[request.id].percent}% of what ${request.author?.userName} earns (${splits[request.id].tiers.map((t) => `${t.name}: $${(t.yourCents / 100).toFixed(2)}`).join(', ')}). It can't change after you approve. Approving agrees to the seller terms at featureme.co/seller-terms, and you need payouts set up on the website before it can sell.`
+                        : 'None'}
+                  </Text>
+                </View>
+              )}
+
               {/* Request Actions */}
               <View style={styles.requestActions}>
                 <TouchableOpacity
                   style={[styles.approveButton, processing === request.id && styles.buttonDisabled]}
                   onPress={() => handleApprove(request.id)}
-                  disabled={processing === request.id}
+                  disabled={processing === request.id || Boolean(request.saleStatus && splits === null)}
                 >
                   {processing === request.id ? (
                     <ActivityIndicator size="small" color="#fff" />

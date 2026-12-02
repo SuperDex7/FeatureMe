@@ -48,6 +48,12 @@ function SellerTermsPage() {
               <li>Each buyer gets a copy of the licence as it was when they bought it. Changing your prices, deleting the post or closing your account doesn&apos;t end licences you&apos;ve already sold.</li>
               <li>You keep ownership of your music, and your songwriting and publishing share, as the licence says.</li>
             </ul>
+            <h3>Sharing sales with featured artists</h3>
+            <ul>
+              <li>You can give artists featured on a post a percentage of your share of each sale. They see it before they accept, and it can&apos;t be changed afterwards.</li>
+              <li>If you accept a share as a featured artist, these terms cover it too: you agree to the post being sold, and a refund takes back your part.</li>
+              <li>A post with shares can&apos;t be bought until every artist with a share has set up payouts. If one of them deletes their account, their share of later sales goes to you.</li>
+            </ul>
             <h3>Exclusive rights</h3>
             <ul>
               <li>When you sell exclusive rights, the post comes off sale. From then on you can&apos;t license or sell that music to anyone else, on FeatureMe or anywhere else.</li>

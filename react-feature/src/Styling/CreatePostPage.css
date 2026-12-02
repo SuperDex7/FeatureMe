@@ -356,6 +356,35 @@
   cursor: pointer;
 }
 
+/* One featured artist's slider */
+.fm-create__split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--fm-space-1) var(--fm-space-3);
+}
+
+.fm-create__split label {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.fm-create__split output {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.fm-create__split input,
+.fm-create__split .fm-field__hint {
+  grid-column: 1 / -1;
+}
+
+.fm-create__split input {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--fm-accent);
+}
+
 .fm-create__tier.is-blocked .fm-create__tier-check {
   cursor: not-allowed;
 }

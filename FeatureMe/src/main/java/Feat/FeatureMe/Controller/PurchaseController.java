@@ -118,13 +118,22 @@ public class PurchaseController {
         return selling.ownListings(currentUser(), Math.max(0, page), Math.max(1, Math.min(size, 50)));
     }
 
+    /** Your share of these posts' sales (comma-separated ids), shown before you accept a feature request */
+    @GetMapping("/my-splits")
+    public List<SellingService.MySplit> mySplits(@RequestParam String ids) {
+        List<String> postIds = Arrays.stream(ids.split(",")).map(String::trim).filter(s -> !s.isEmpty())
+            .distinct().toList();
+        return postIds.isEmpty() ? List.of() : selling.mySplits(postIds, currentUser());
+    }
+
     /** Recent sales for the Selling page */
     @GetMapping("/seller/sales")
     public List<SaleSummary> sales(@RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         int safeSize = Math.max(1, Math.min(size, 50));
-        return purchases.recentSales(currentUser().getId(), Math.max(0, page), safeSize).stream()
-            .map(p -> new SaleSummary(p.getId(), p.getPostId(), p.getPostTitle(), p.getTier(), p.getSellerCents(),
+        String userId = currentUser().getId();
+        return purchases.recentSales(userId, Math.max(0, page), safeSize).stream()
+            .map(p -> new SaleSummary(p.getId(), p.getPostId(), p.getPostTitle(), p.getTier(), p.centsFor(userId),
                 p.getStatus(), p.getCreatedAt() == null ? null : p.getCreatedAt().toString(), p.getBuyerUserName()))
             .toList();
     }

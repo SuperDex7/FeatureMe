@@ -86,6 +86,11 @@ public interface PostsRepository extends MongoRepository<Posts, String> {
     @Query("{ 'features': ?0 }")
     @Update("{ $pull: { 'features': ?0 } }")
     void removeUserFromAllPostsFeatures(String userName);
+
+    // A deleted account can't be paid, so its share goes back to the author
+    @Query("{ 'sale.splits.userId': ?0 }")
+    @Update("{ $pull: { 'sale.splits': { 'userId': ?0 } } }")
+    void removeUserFromAllSplits(String userId);
     
 }
 

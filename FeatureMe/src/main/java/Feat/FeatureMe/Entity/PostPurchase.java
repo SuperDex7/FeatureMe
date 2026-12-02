@@ -1,6 +1,7 @@
 package Feat.FeatureMe.Entity;
 
 import java.time.Instant;
+import java.util.List;
 
 import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.mapping.Document;
@@ -55,7 +56,10 @@ public class PostPurchase {
     private long priceCents;
     private long serviceFeeCents;
     private long platformCutCents;
+    /** The author's part (for a split sale, after the featured artists' shares) */
     private long sellerCents;
+    /** Everyone's part when the sale is split, author first (null when it isn't) */
+    private List<SaleShare> shares;
     private String currency;
 
     private String status;
@@ -110,6 +114,17 @@ public class PostPurchase {
     public void setPlatformCutCents(long platformCutCents) { this.platformCutCents = platformCutCents; }
     public long getSellerCents() { return sellerCents; }
     public void setSellerCents(long sellerCents) { this.sellerCents = sellerCents; }
+    public List<SaleShare> getShares() { return shares; }
+    public void setShares(List<SaleShare> shares) { this.shares = shares; }
+    public boolean split() { return shares != null && !shares.isEmpty(); }
+
+    /** What this person earns from the sale, as its author or a featured artist */
+    public long centsFor(String userId) {
+        if (userId.equals(sellerId)) return sellerCents;
+        return !split() ? 0 : shares.stream().filter(s -> userId.equals(s.getUserId()))
+            .mapToLong(SaleShare::getCents).sum();
+    }
+
     public String getCurrency() { return currency; }
     public void setCurrency(String currency) { this.currency = currency; }
     public String getStatus() { return status; }

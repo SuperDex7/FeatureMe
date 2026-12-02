@@ -41,6 +41,8 @@ import Feat.FeatureMe.Entity.OpenCheckout;
 import Feat.FeatureMe.Entity.PostPurchase;
 import Feat.FeatureMe.Entity.Posts;
 import Feat.FeatureMe.Entity.SaleListing;
+import Feat.FeatureMe.Entity.SaleShare;
+import Feat.FeatureMe.Entity.SaleSplit;
 import Feat.FeatureMe.Entity.SellerTermsAcceptance;
 import Feat.FeatureMe.Entity.User;
 import Feat.FeatureMe.Repository.PostsRepository;
@@ -90,7 +92,7 @@ class SellingServiceTest {
         when(purchases.ownedTiers(anyString(), anyString())).thenReturn(EnumSet.noneOf(LicenseTier.class));
         when(purchases.paidPurchases(anyString(), anyString())).thenReturn(List.of());
         when(purchases.salesOf(anyString())).thenReturn(new PostPurchaseService.SalesSummary(0, 0));
-        when(stripe.createPostCheckout(any(), anyString(), anyString(), anyString(), anyString(), any(), any(),
+        when(stripe.createPostCheckout(any(), any(), anyString(), anyString(), anyString(), any(), any(),
             anyString(), anyString(), any())).thenReturn(new StripeConnectGateway.Checkout("cs_1", "https://checkout.stripe.test/cs_1"));
         when(s3.privateDownloadUrl(anyString(), any(), any())).thenAnswer(i -> "https://signed/" + i.getArgument(0));
         org.mockito.Mockito.doAnswer(i -> { uploadedKeys.add(i.getArgument(0)); return null; })
@@ -145,7 +147,7 @@ class SellingServiceTest {
         for (int i = 0; i < tierAndDollars.length; i += 2) {
             map.put((String) tierAndDollars[i], ((Number) tierAndDollars[i + 1]).doubleValue());
         }
-        return new SellingService.ListingRequest(map, "FULL");
+        return new SellingService.ListingRequest(map, "FULL", null);
     }
 
     private static HttpStatus statusOf(Throwable e) {
@@ -189,7 +191,7 @@ class SellingServiceTest {
     @DisplayName("the preview can be a 60-second clip")
     void clipPreview() throws Exception {
         Posts p = newPost();
-        SellingService.ListingRequest request = new SellingService.ListingRequest(Map.of("BASIC", 25.0), "CLIP");
+        SellingService.ListingRequest request = new SellingService.ListingRequest(Map.of("BASIC", 25.0), "CLIP", null);
         Path preview = selling.prepareListing(p, request, wav(), null, seller).preview();
         verify(audio).toMp3(any(), eq(preview), eq(SellingService.PREVIEW_KBPS), eq(AudioProcessor.CLIP_SECONDS));
         assertThat(p.getSale().getPreviewMode()).isEqualTo(SaleListing.PREVIEW_CLIP);
@@ -407,7 +409,7 @@ class SellingServiceTest {
         verify(mongo).updateFirst(any(Query.class), update.capture(), eq(Posts.class));
         assertThat((Document) update.getValue().getUpdateObject().get("$set"))
             .containsEntry("sale.exclusiveBuyerId", "b1").containsEntry("price", 0.0);
-        verify(stripe, never()).refundInFull(anyString(), anyString());
+        verify(stripe, never()).refundInFull(anyString(), anyString(), anyBoolean());
     }
 
     @Test
@@ -416,7 +418,7 @@ class SellingServiceTest {
         when(purchases.recordPaid(anyString(), anyString(), any(), any(), anyBoolean(), any())).thenReturn(true);
         when(mongo.updateFirst(any(Query.class), any(Update.class), eq(Posts.class))).thenReturn(updated(0));
         selling.recordSale("cs_2", "pi_2", paidMetadata("EXCLUSIVE"), null, false, PAID_AT);
-        verify(stripe).refundInFull(eq("pi_2"), anyString());
+        verify(stripe).refundInFull(eq("pi_2"), anyString(), anyBoolean());
     }
 
     @Test
@@ -633,9 +635,9 @@ class SellingServiceTest {
         post.getSale().setExclusiveBuyerId("someone");
         post.getSale().setExclusiveSoldAt(PAID_AT);
         selling.recordSale("cs_2", "pi_2", paidMetadata("BASIC"), null, false, PAID_AT.minusSeconds(5));
-        verify(stripe, never()).refundInFull(anyString(), anyString());
+        verify(stripe, never()).refundInFull(anyString(), anyString(), anyBoolean());
         selling.recordSale("cs_3", "pi_3", paidMetadata("BASIC"), null, false, PAID_AT.plusSeconds(5));
-        verify(stripe).refundInFull(eq("pi_3"), anyString());
+        verify(stripe).refundInFull(eq("pi_3"), anyString(), anyBoolean());
         verify(notifications).notify(eq("buyer"), eq("p1"), any(), org.mockito.ArgumentMatchers.contains("refunded"), any());
     }
 
@@ -647,8 +649,8 @@ class SellingServiceTest {
         late.setPaymentIntentId("pi_late");
         when(purchases.leasesPaidAfter("p1", PAID_AT)).thenReturn(List.of(late));
         selling.recordSale("cs_1", "pi_1", paidMetadata("EXCLUSIVE"), null, false, PAID_AT);
-        verify(stripe).refundInFull(eq("pi_late"), anyString());
-        verify(stripe, never()).refundInFull(eq("pi_1"), anyString());
+        verify(stripe).refundInFull(eq("pi_late"), anyString(), anyBoolean());
+        verify(stripe, never()).refundInFull(eq("pi_1"), anyString(), anyBoolean());
     }
 
     @Test
@@ -658,7 +660,7 @@ class SellingServiceTest {
         post.getSale().setExclusiveBuyerId("someone");
         post.getSale().setExclusiveSoldAt(PAID_AT);
         org.mockito.Mockito.doThrow(new com.stripe.exception.ApiConnectionException("down"))
-            .when(stripe).refundInFull(anyString(), anyString());
+            .when(stripe).refundInFull(anyString(), anyString(), anyBoolean());
         selling.recordSale("cs_3", "pi_3", paidMetadata("BASIC"), null, false, PAID_AT.plusSeconds(5));
         verify(notifications, never()).notify(any(), any(), any(), any(), any());
     }
@@ -700,5 +702,180 @@ class SellingServiceTest {
         when(mongo.find(any(Query.class), eq(Posts.class))).thenReturn(List.of(post, off));
         assertThat(selling.ownListings(seller, 0, 20)).extracting(SellingService.OwnListing::saleStatus)
             .containsExactly("FOR_SALE", "OFF_SALE");
+    }
+
+    // ---- splits ----
+
+    private User artist(String id, boolean ready) {
+        User u = user(id, "artist-" + id);
+        if (ready) {
+            u.setStripeConnectAccountId("acct_" + id);
+            u.setSellerReady(true);
+        }
+        return u;
+    }
+
+    private SaleSplit split(User u, int percent) {
+        SaleSplit s = new SaleSplit(u.getId(), u.getUserName(), percent);
+        s.setAcceptedAt(Instant.EPOCH);
+        return s;
+    }
+
+    private void splitPost(User... artists) {
+        post.getSale().setSplits(new ArrayList<>(java.util.Arrays.stream(artists).map(u -> split(u, 33)).toList()));
+        when(mongo.find(any(Query.class), eq(User.class))).thenReturn(List.of(artists));
+    }
+
+    private static SaleShare share(String userId, long cents, String transferId) {
+        SaleShare s = new SaleShare(userId, "n-" + userId, "acct_" + userId, cents);
+        s.setTransferId(transferId);
+        return s;
+    }
+
+    private PostPurchase splitSale(SaleShare... shares) {
+        PostPurchase p = bought("BASIC", false);
+        p.setCurrency("usd");
+        p.setShares(new ArrayList<>(List.of(shares)));
+        when(purchases.byPaymentIntent("pi_1")).thenReturn(List.of(p));
+        when(purchases.findById("pur_1")).thenReturn(Optional.of(p));
+        return p;
+    }
+
+    @Test
+    @DisplayName("shares are only for invited artists and at most 100% in total")
+    void splitsChecked() throws Exception {
+        User a = artist("a1", true);
+        when(mongo.findOne(any(Query.class), eq(User.class))).thenReturn(a);
+        Posts p = newPost();
+        p.setFeatures(List.of("artist-a1", "two"));
+        Map<String, Double> price = Map.of("BASIC", 25.0);
+        for (Map<String, Integer> bad : List.of(Map.of("stranger", 10), Map.of("artist-a1", 101), Map.of("artist-a1", -1),
+                Map.of("artist-a1", 60, "two", 41))) {
+            assertThatThrownBy(() -> selling.prepareListing(p, new SellingService.ListingRequest(price, "FULL", bad),
+                wav(), null, seller)).satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.BAD_REQUEST));
+        }
+        assertThat(uploadedKeys).isEmpty();
+        selling.prepareListing(p, new SellingService.ListingRequest(price, "FULL", Map.of("artist-a1", 40, "two", 0)),
+            wav(), null, seller).preview().toFile().delete();
+        assertThat(p.getSale().getSplits()).hasSize(1);
+        assertThat(p.getSale().getSplits().get(0).getPercent()).isEqualTo(40);
+        assertThat(p.getSale().getSplits().get(0).getAcceptedAt()).isNull();
+    }
+
+    @Test
+    @DisplayName("a split checkout isn't sent to the author's account; everyone's cents add up, rounding to the author")
+    @SuppressWarnings("unchecked")
+    void splitCheckout() throws StripeException {
+        splitPost(artist("a1", true), artist("a2", true));
+        selling.checkout("p1", "BASIC", buyer);
+        ArgumentCaptor<Map<String, String>> metadata = ArgumentCaptor.forClass(Map.class);
+        verify(stripe).createPostCheckout(any(), isNull(), anyString(), anyString(), anyString(), any(),
+            metadata.capture(), anyString(), anyString(), any());
+        List<SaleShare> shares = PostPurchaseService.sharesFrom(metadata.getValue());
+        // 85% of $25 is $21.25; 33% of it is $7.01 (rounded down), twice
+        assertThat(shares).extracting(SaleShare::getCents).containsExactly(723L, 701L, 701L);
+        assertThat(shares).extracting(SaleShare::getAccountId).containsExactly("acct_1", "acct_a1", "acct_a2");
+        assertThat(metadata.getValue()).containsEntry("sellerCents", "723");
+    }
+
+    @Test
+    @DisplayName("can't be bought until every artist with a share has accepted and set up payouts")
+    void splitWaits() {
+        splitPost(artist("a1", true), artist("a2", false));
+        assertThatThrownBy(() -> selling.checkout("p1", "BASIC", buyer)).hasMessageContaining("setting up payouts");
+        assertThat(selling.listing("p1", seller).waitingFor()).containsExactly("artist-a2");
+        // Who exactly is the author's business
+        assertThat(selling.listing("p1", buyer).waitingFor()).containsExactly("a featured artist");
+
+        splitPost(artist("a1", true));
+        post.getSale().getSplits().get(0).setAcceptedAt(null);
+        assertThatThrownBy(() -> selling.checkout("p1", "BASIC", buyer)).hasMessageContaining("setting up payouts");
+    }
+
+    @Test
+    @DisplayName("nothing sells while feature requests are still open")
+    void notPublished() {
+        post.setStatus("PARTIALLY_APPROVED");
+        assertThatThrownBy(() -> selling.checkout("p1", "BASIC", buyer)).hasMessageContaining("isn't for sale");
+    }
+
+    @Test
+    @DisplayName("a paid split sale pays each person once")
+    void paysShares() throws StripeException {
+        splitSale(share("s1", 1424, null), share("a1", 701, "tr_old"), share("a2", 0, null));
+        when(stripe.chargeOf("pi_1")).thenReturn("ch_1");
+        when(stripe.transferShare("pi_1", "ch_1", "acct_s1", "s1", 1424, "usd")).thenReturn("tr_1");
+        selling.payShares("pi_1");
+        verify(purchases).markSharePaid("pur_1", "s1", "tr_1");
+        verify(stripe, org.mockito.Mockito.times(1)).transferShare(any(), any(), any(), any(), anyLong(), any());
+    }
+
+    @Test
+    @DisplayName("if one transfer fails the others still go, and the webhook is retried even though the sale is recorded")
+    void shareFailureRetried() throws StripeException {
+        splitSale(share("s1", 1424, null), share("a1", 701, null));
+        when(stripe.chargeOf("pi_1")).thenReturn("ch_1");
+        when(stripe.transferShare(any(), any(), eq("acct_s1"), any(), anyLong(), any()))
+            .thenThrow(new com.stripe.exception.ApiConnectionException("down"));
+        when(stripe.transferShare(any(), any(), eq("acct_a1"), any(), anyLong(), any())).thenReturn("tr_2");
+        when(purchases.recordPaid(anyString(), anyString(), any(), any(), anyBoolean(), any())).thenReturn(false);
+        assertThatThrownBy(() -> selling.recordSale("cs_1", "pi_1", paidMetadata("BASIC"), null, false, PAID_AT))
+            .isInstanceOf(IllegalStateException.class);
+        verify(purchases).markSharePaid("pur_1", "a1", "tr_2");
+        verify(purchases, never()).markSharePaid(eq("pur_1"), eq("s1"), any());
+    }
+
+    @Test
+    @DisplayName("a refunded or disputed sale pays nobody")
+    void noSharesUnlessPaid() throws StripeException {
+        PostPurchase p = splitSale(share("s1", 1424, null));
+        for (String status : List.of(PostPurchase.REFUNDED, PostPurchase.DISPUTED)) {
+            p.setStatus(status);
+            selling.payShares("pi_1");
+        }
+        verify(stripe, never()).transferShare(any(), any(), any(), any(), anyLong(), any());
+    }
+
+    @Test
+    @DisplayName("a refund takes back every paid share once, and is retried if one can't be taken back")
+    void refundReversesShares() throws StripeException {
+        SaleShare done = share("a2", 100, "tr_3");
+        done.setReversed(true);
+        PostPurchase p = splitSale(share("s1", 1424, "tr_1"), share("a1", 701, "tr_2"), done);
+        p.setStatus(PostPurchase.REFUNDED);
+        when(purchases.markRefunded(eq("pi_1"), any())).thenReturn(List.of());
+        org.mockito.Mockito.doThrow(new com.stripe.exception.ApiConnectionException("down")).when(stripe).reverseTransfer("tr_1");
+        assertThatThrownBy(() -> selling.recordRefund("pi_1")).isInstanceOf(IllegalStateException.class);
+        verify(purchases).markShareReversed("pur_1", "a1");
+        verify(purchases, never()).markShareReversed("pur_1", "s1");
+        verify(stripe, never()).reverseTransfer("tr_3");
+    }
+
+    @Test
+    @DisplayName("a split payment that comes too late is refunded without paying anyone")
+    void lateSplitLease() throws StripeException {
+        splitSale(share("s1", 1424, null));
+        when(purchases.recordPaid(anyString(), anyString(), any(), any(), anyBoolean(), any())).thenReturn(true);
+        post.getSale().setExclusiveBuyerId("someone");
+        post.getSale().setExclusiveSoldAt(PAID_AT);
+        Map<String, String> metadata = new LinkedHashMap<>(paidMetadata("BASIC"));
+        metadata.put("share0", "s1|acct_1|1424|seller");
+        selling.recordSale("cs_3", "pi_1", metadata, null, false, PAID_AT.plusSeconds(5));
+        verify(stripe).refundInFull("pi_1", "exclusive_already_sold", true);
+        verify(purchases).markRefunded(eq("pi_1"), any());
+        verify(stripe, never()).transferShare(any(), any(), any(), any(), anyLong(), any());
+    }
+
+    @Test
+    @DisplayName("an artist sees only their own share, in dollars per licence")
+    void ownSplitOnly() {
+        User a = artist("a1", true);
+        splitPost(a, artist("a2", true));
+        when(postsRepository.findAllById(List.of("p1"))).thenReturn(List.of(post));
+        List<SellingService.MySplit> mine = selling.mySplits(List.of("p1"), a);
+        assertThat(mine).hasSize(1);
+        assertThat(mine.get(0).percent()).isEqualTo(33);
+        assertThat(mine.get(0).tiers().get(0).yourCents()).isEqualTo(701);
+        assertThat(selling.mySplits(List.of("p1"), buyer)).isEmpty();
     }
 }

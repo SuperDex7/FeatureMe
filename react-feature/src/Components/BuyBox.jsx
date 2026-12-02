@@ -76,6 +76,7 @@ function BuyBox({ post, currentUser, isOwner }) {
     && !(t.tier === "EXCLUSIVE" && listing?.exclusiveOnHold));
   const choice = tiers.find((t) => t.tier === selected) || buyable[0] || null;
   const ownedNames = owned.tiers.map((t) => tiers.find((x) => x.tier === t)?.name || t);
+  const waiting = listing?.waitingFor || [];
   const soldOut = listing?.saleStatus === "SOLD_EXCLUSIVE";
 
   const buy = async () => {
@@ -166,7 +167,11 @@ function BuyBox({ post, currentUser, isOwner }) {
             })}
           </div>
 
-          {choice && (
+          {waiting.length > 0 && (
+            <p className="fm-buy__note" role="status">Not on sale yet: waiting for a featured artist to set up payouts.</p>
+          )}
+
+          {choice && waiting.length === 0 && (
             <div className="fm-buy__action">
               <button type="button" className="fm-btn fm-btn--primary" onClick={buy} disabled={busy === "checkout" || notice === "confirming"}>
                 <Icon name="bag" size={18} />
@@ -201,6 +206,9 @@ function BuyBox({ post, currentUser, isOwner }) {
               </button>
             ))}
           </div>
+          {isOwner && waiting.length > 0 && (
+            <p className="fm-buy__note" role="status">Nobody can buy this until {waiting.join(", ")} {waiting.length === 1 ? "has" : "have"} set up payouts.</p>
+          )}
           {isOwner && !soldOut && <a href="/selling" className="fm-buy__manage">Change prices or take off sale</a>}
           {!isOwner && (
             <>

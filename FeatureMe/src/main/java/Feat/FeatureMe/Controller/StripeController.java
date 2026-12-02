@@ -317,6 +317,7 @@ public class StripeController {
                     Dispute dispute = (Dispute) eventObject(event);
                     if (dispute != null && "won".equals(dispute.getStatus())) {
                         postPurchaseService.markDisputeWon(dispute.getPaymentIntent(), Instant.now());
+                        sellingService.payShares(dispute.getPaymentIntent());
                     } else if (dispute != null && "lost".equals(dispute.getStatus())) {
                         sellingService.recordRefund(dispute.getPaymentIntent());
                     }

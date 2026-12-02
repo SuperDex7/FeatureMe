@@ -332,4 +332,31 @@ class PostsServiceTest {
         verify(postsRepository, never()).save(any());
         verify(userRepository, never()).save(any());
     }
+
+    private Posts splitPost(String... pending) {
+        Feat.FeatureMe.Entity.SaleListing sale = new Feat.FeatureMe.Entity.SaleListing();
+        sale.setSplits(new ArrayList<>(List.of(new Feat.FeatureMe.Entity.SaleSplit("a1", "artist", 40))));
+        mockPost.setAuthor(mockUser);
+        mockPost.setFeatures(new ArrayList<>());
+        mockPost.setPendingFeatures(new ArrayList<>(List.of(pending)));
+        mockPost.setSale(sale);
+        User artist = new User();
+        artist.setId("a1");
+        artist.setUserName("artist");
+        when(postsRepository.findById("post123")).thenReturn(Optional.of(mockPost));
+        when(userRepository.findByUserName("artist")).thenReturn(Optional.of(artist));
+        return mockPost;
+    }
+
+    @Test
+    @DisplayName("accepting a feature request agrees to the share of sales; declining gives it back to the author")
+    void featureRequestSettlesSplit() {
+        Posts accepted = splitPost("artist");
+        assertTrue(postsService.approveFeature("post123", "artist"));
+        assertNotNull(accepted.getSale().getSplits().get(0).getAcceptedAt());
+
+        Posts declined = splitPost("artist");
+        assertTrue(postsService.rejectFeature("post123", "artist"));
+        assertTrue(declined.getSale().getSplits().isEmpty());
+    }
 }

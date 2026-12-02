@@ -387,6 +387,7 @@ public class UserService {
         
         // 5. Remove user from all posts' features lists (where they are featured)
         postsRepository.removeUserFromAllPostsFeatures(userName);
+        postsRepository.removeUserFromAllSplits(id);
         
         // 6. Remove user from liked posts (clean up likes by this user)
         if (user.getLikedPosts() != null && !user.getLikedPosts().isEmpty()) {

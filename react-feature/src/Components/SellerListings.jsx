@@ -17,7 +17,8 @@ function summary(listing) {
   const sold = listing.salesCount > 0 ? ` · ${listing.salesCount} sold` : "";
   if (listing.saleStatus === "SOLD_EXCLUSIVE") return `Sold exclusively${sold}`;
   if (listing.saleStatus === "OFF_SALE") return `Off sale${sold}`;
-  return `From ${formatCents(lowest(listing))}${sold}`;
+  const waiting = listing.waitingFor?.length ? ` · Waiting for ${listing.waitingFor.join(", ")} to accept or set up payouts` : "";
+  return `From ${formatCents(lowest(listing))}${sold}${waiting}`;
 }
 
 // Which licences a post offers and for how much

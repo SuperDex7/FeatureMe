@@ -1,7 +1,9 @@
 package Feat.FeatureMe.Entity;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -28,6 +30,9 @@ public class SaleListing {
     private String stemsKey;
     private String stemsFileName;
 
+    /** Featured artists' shares of each sale (empty when the author keeps it all) */
+    private List<SaleSplit> splits = new ArrayList<>();
+
     /** Set once the exclusive is bought; the post is then off sale */
     private String exclusiveBuyerId;
     /** When the exclusive was paid for; leases paid after this are refunded */
@@ -53,6 +58,8 @@ public class SaleListing {
     public void setStemsKey(String stemsKey) { this.stemsKey = stemsKey; }
     public String getStemsFileName() { return stemsFileName; }
     public void setStemsFileName(String stemsFileName) { this.stemsFileName = stemsFileName; }
+    public List<SaleSplit> getSplits() { return splits; }
+    public void setSplits(List<SaleSplit> splits) { this.splits = splits == null ? new ArrayList<>() : splits; }
     public String getExclusiveBuyerId() { return exclusiveBuyerId; }
     public void setExclusiveBuyerId(String exclusiveBuyerId) { this.exclusiveBuyerId = exclusiveBuyerId; }
     public Instant getExclusiveSoldAt() { return exclusiveSoldAt; }

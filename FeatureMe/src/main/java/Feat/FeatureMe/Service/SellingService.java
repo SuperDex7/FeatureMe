@@ -33,6 +33,8 @@ import Feat.FeatureMe.Entity.OpenCheckout;
 import Feat.FeatureMe.Entity.PostPurchase;
 import Feat.FeatureMe.Entity.Posts;
 import Feat.FeatureMe.Entity.SaleListing;
+import Feat.FeatureMe.Entity.SaleShare;
+import Feat.FeatureMe.Entity.SaleSplit;
 import Feat.FeatureMe.Entity.SellerTermsAcceptance;
 import Feat.FeatureMe.Entity.User;
 import Feat.FeatureMe.Repository.PostsRepository;
@@ -194,9 +196,10 @@ public class SellingService {
 
     /**
      * What the creator asked for: a price in dollars per licence tier
-     * (missing or 0 = not offered) and the preview kind (FULL or CLIP).
+     * (missing or 0 = not offered), the preview kind (FULL or CLIP), and each
+     * featured artist's percent of the author's earnings by user name.
      */
-    public record ListingRequest(Map<String, Double> prices, String preview) { }
+    public record ListingRequest(Map<String, Double> prices, String preview, Map<String, Integer> splits) { }
 
     /** The audio prepared for a new post for sale; the caller uploads preview publicly and deletes it */
     public record PreparedListing(Path preview) { }
@@ -213,6 +216,7 @@ public class SellingService {
             throw new SaleException(HttpStatus.BAD_REQUEST, "Pick at least one licence to sell.");
         }
         requireCanSell(seller);
+        List<SaleSplit> splits = validSplits(request.splits(), post.getFeatures(), seller);
         boolean clip = SaleListing.PREVIEW_CLIP.equalsIgnoreCase(request.preview());
 
         if (master == null || master.isEmpty()) {
@@ -287,6 +291,7 @@ public class SellingService {
             Map<String, Long> stored = new LinkedHashMap<>();
             prices.forEach((tier, cents) -> stored.put(tier.name(), cents));
             listing.setPrices(stored);
+            listing.setSplits(splits);
             listing.setPreviewMode(clipIt ? SaleListing.PREVIEW_CLIP : SaleListing.PREVIEW_FULL);
             listing.setMp3Key(uploadPrivate(mp3File, "mp3"));
             listing.setMp3FileName(base + ".mp3");
@@ -314,6 +319,108 @@ public class SellingService {
         } finally {
             temps.forEach(SellingService::deleteQuietly);
         }
+    }
+
+    static final int MAX_SPLITS = 10;
+
+    /** The featured artists' shares, checked: whole percents, only for invited artists, 100% at most in total */
+    private List<SaleSplit> validSplits(Map<String, Integer> requested, List<String> features, User seller) {
+        List<SaleSplit> splits = new ArrayList<>();
+        if (requested == null) return splits;
+        int total = 0;
+        for (Map.Entry<String, Integer> entry : requested.entrySet()) {
+            String name = entry.getKey();
+            Integer percent = entry.getValue();
+            if (percent == null || percent == 0) continue;
+            if (percent < 0 || percent > 100) {
+                throw new SaleException(HttpStatus.BAD_REQUEST, "Shares must be between 0% and 100%.");
+            }
+            if (features == null || !features.contains(name) || name.equals(seller.getUserName())) {
+                throw new SaleException(HttpStatus.BAD_REQUEST, "You can only share sales with artists featured on the post.");
+            }
+            User artist = mongoTemplate.findOne(new Query(Criteria.where("userName").is(name)), User.class);
+            if (artist == null) {
+                throw new SaleException(HttpStatus.BAD_REQUEST, "Couldn't find " + name + ".");
+            }
+            total += percent;
+            splits.add(new SaleSplit(artist.getId(), artist.getUserName(), percent));
+        }
+        if (total > 100) {
+            throw new SaleException(HttpStatus.BAD_REQUEST, "Featured artists' shares can't add up to more than 100%.");
+        }
+        if (splits.size() > MAX_SPLITS) {
+            throw new SaleException(HttpStatus.BAD_REQUEST, "You can share sales with up to " + MAX_SPLITS + " artists.");
+        }
+        return splits;
+    }
+
+    /** The artists with a share, by id */
+    private Map<String, User> splitUsers(SaleListing listing) {
+        Map<String, User> users = new LinkedHashMap<>();
+        if (listing == null || listing.getSplits().isEmpty()) return users;
+        List<String> ids = listing.getSplits().stream().map(SaleSplit::getUserId).toList();
+        mongoTemplate.find(new Query(Criteria.where("_id").in(ids)), User.class).forEach(u -> users.put(u.getId(), u));
+        return users;
+    }
+
+    /** Artists with a share who can't be paid yet (or haven't accepted); the post can't be bought until they can */
+    private static List<String> waitingFor(SaleListing listing, Map<String, User> users) {
+        List<String> waiting = new ArrayList<>();
+        for (SaleSplit split : listing.getSplits()) {
+            User u = users.get(split.getUserId());
+            if (split.getAcceptedAt() == null || u == null || u.getStripeConnectAccountId() == null || !u.isSellerReady()) {
+                waiting.add(u == null ? split.getUserName() : u.getUserName());
+            }
+        }
+        return waiting;
+    }
+
+    /** The author sees who the post is waiting for; everyone else only that it's waiting */
+    private List<String> waitingShownTo(User viewer, Posts post) {
+        List<String> waiting = waitingFor(post.getSale(), splitUsers(post.getSale()));
+        boolean author = viewer != null && post.getAuthor() != null && viewer.getId().equals(post.getAuthor().getId());
+        return waiting.isEmpty() || author ? waiting : List.of("a featured artist");
+    }
+
+    /** Everyone's part of one sale, author first; rounding goes to the author. Empty when it isn't split. */
+    private static List<SaleShare> sharesOf(long sellerCents, SaleListing listing, User seller, Map<String, User> users) {
+        List<SaleShare> shares = new ArrayList<>();
+        long left = sellerCents;
+        for (SaleSplit split : listing.getSplits()) {
+            long cents = sellerCents * split.getPercent() / 100;
+            User u = users.get(split.getUserId());
+            shares.add(new SaleShare(u.getId(), u.getUserName(), u.getStripeConnectAccountId(), cents));
+            left -= cents;
+        }
+        if (!shares.isEmpty()) {
+            shares.add(0, new SaleShare(seller.getId(), seller.getUserName(), seller.getStripeConnectAccountId(), left));
+        }
+        return shares;
+    }
+
+    /** What one licence pays this artist */
+    public record TierShare(String tier, String name, long priceCents, long yourCents) { }
+
+    public record MySplit(String postId, int percent, List<TierShare> tiers) { }
+
+    /** This user's own share of these posts' sales (other people's stay private) */
+    public List<MySplit> mySplits(List<String> postIds, User user) {
+        List<MySplit> result = new ArrayList<>();
+        for (Posts post : postsRepository.findAllById(postIds)) {
+            SaleListing listing = post.getSale();
+            if (listing == null) continue;
+            listing.getSplits().stream().filter(s -> user.getId().equals(s.getUserId())).findFirst().ifPresent(split -> {
+                List<TierShare> tiers = new ArrayList<>();
+                for (LicenseTier tier : LicenseTier.values()) {
+                    Long cents = listing.getPrices().get(tier.name());
+                    if (cents == null || cents <= 0) continue;
+                    tiers.add(new TierShare(tier.name(), tier.displayName(), cents,
+                        pricing.quote(cents).sellerCents() * split.getPercent() / 100));
+                }
+                result.add(new MySplit(post.getId(), split.getPercent(), tiers));
+            });
+        }
+        return result;
     }
 
     /** Changes which licences are on sale and their prices (files can't change) */
@@ -354,7 +461,7 @@ public class SellingService {
 
     /** One of the creator's posts for sale (or taken off sale), for the Selling page */
     public record OwnListing(String postId, String title, String saleStatus, Map<String, Long> priceCents,
-            boolean hasWav, boolean hasStems, int salesCount) { }
+            boolean hasWav, boolean hasStems, int salesCount, List<String> waitingFor) { }
 
     public List<OwnListing> ownListings(User seller, int page, int size) {
         Object authorId = ObjectId.isValid(seller.getId()) ? new ObjectId(seller.getId()) : seller.getId();
@@ -363,7 +470,7 @@ public class SellingService {
         return mongoTemplate.find(query, Posts.class).stream()
             .map(p -> new OwnListing(p.getId(), p.getTitle(), p.saleStatus() == null ? "OFF_SALE" : p.saleStatus(),
                 p.getSale().getPrices(), p.getSale().getWavKey() != null, p.getSale().getStemsKey() != null,
-                p.getSalesCount()))
+                p.getSalesCount(), waitingFor(p.getSale(), splitUsers(p.getSale()))))
             .toList();
     }
 
@@ -470,7 +577,7 @@ public class SellingService {
             long sellerCents, List<String> files, List<String> terms) { }
 
     public record ListingView(String saleStatus, int salesCount, String previewMode, boolean exclusiveOnHold,
-            List<TierOffer> tiers, String currency) { }
+            List<TierOffer> tiers, String currency, List<String> waitingFor) { }
 
     /** The licences on sale and what each costs (public; buyer may be null) */
     public ListingView listing(String postId, User viewer) {
@@ -493,7 +600,8 @@ public class SellingService {
             }
         }
         boolean onHold = listing.exclusiveHeldByOther(viewer == null ? null : viewer.getId(), Instant.now());
-        return new ListingView(status, post.getSalesCount(), listing.getPreviewMode(), onHold, tiers, "usd");
+        return new ListingView(status, post.getSalesCount(), listing.getPreviewMode(), onHold, tiers, "usd",
+            post.isForSale() ? waitingShownTo(viewer, post) : List.of());
     }
 
     /** The files a tier delivers for this listing (exclusive gets whatever was uploaded) */
@@ -516,7 +624,8 @@ public class SellingService {
             throw new SaleException(HttpStatus.BAD_REQUEST, "Pick a licence.");
         }
         Posts post = findPost(postId);
-        boolean published = "PUBLISHED".equals(post.getStatus()) || "PARTIALLY_APPROVED".equals(post.getStatus());
+        // Posts go live once every featured artist has answered
+        boolean published = "PUBLISHED".equals(post.getStatus());
         if (!post.isForSale() || !published) {
             throw new SaleException(HttpStatus.CONFLICT, post.getSale() != null && post.getSale().soldExclusively()
                 ? "This beat was sold exclusively." : "This post isn't for sale.");
@@ -529,6 +638,12 @@ public class SellingService {
         User seller = post.getAuthor();
         if (seller == null || seller.getStripeConnectAccountId() == null || !seller.isSellerReady()) {
             throw new SaleException(HttpStatus.CONFLICT, "This creator can't take payments right now.");
+        }
+        Map<String, User> splitUsers = splitUsers(listing);
+        List<String> waiting = waitingFor(listing, splitUsers);
+        if (!waiting.isEmpty()) {
+            throw new SaleException(HttpStatus.CONFLICT,
+                "This can't be bought yet: a featured artist hasn't finished setting up payouts.");
         }
         if (seller.getId().equals(buyer.getId())) {
             throw new SaleException(HttpStatus.CONFLICT, "This is your own post.");
@@ -570,7 +685,11 @@ public class SellingService {
         metadata.put("priceCents", Long.toString(quote.priceCents()));
         metadata.put("serviceFeeCents", Long.toString(quote.serviceFeeCents()));
         metadata.put("platformCutCents", Long.toString(quote.platformCutCents()));
-        metadata.put("sellerCents", Long.toString(quote.sellerCents()));
+        List<SaleShare> shares = sharesOf(quote.sellerCents(), listing, seller, splitUsers);
+        metadata.put("sellerCents", Long.toString(shares.isEmpty() ? quote.sellerCents() : shares.get(0).getCents()));
+        for (int i = 0; i < shares.size(); i++) {
+            metadata.put("share" + i, PostPurchaseService.shareMetadata(shares.get(i)));
+        }
         metadata.put("currency", quote.currency());
         String termsMessage = null;
         if (termsCheckbox) {
@@ -582,7 +701,7 @@ public class SellingService {
         String postUrl = frontendUrl + "/post/" + post.getId();
         StripeConnectGateway.Checkout checkout;
         try {
-            checkout = stripe.createPostCheckout(quote, seller.getStripeConnectAccountId(),
+            checkout = stripe.createPostCheckout(quote, shares.isEmpty() ? seller.getStripeConnectAccountId() : null,
                 truncate(post.getTitle(), 200), tier.displayName(), seller.getUserName(), buyer.getEmail(), metadata,
                 postUrl + "?purchase=success&tier=" + tier.name(), postUrl + "?purchase=canceled&tier=" + tier.name(),
                 termsMessage);
@@ -670,13 +789,24 @@ public class SellingService {
      * after the exclusive was paid for (for it, or for a lease) is refunded in
      * full; leases paid before it stay.
      *
+     * For a split sale it then pays everyone their part; if that fails it
+     * throws, so Stripe sends the webhook again and it's retried.
+     *
      * @param paidAt when Stripe says it was paid (webhooks can arrive late or out of order)
      */
     public boolean recordSale(String sessionId, String paymentIntentId, Map<String, String> metadata,
             String buyerName, boolean termsAccepted, Instant paidAt) {
         boolean recorded = purchases.recordPaid(sessionId, paymentIntentId, metadata, buyerName, termsAccepted,
             paidAt);
-        if (!recorded) return false;
+        boolean keep = !recorded || settleExclusive(sessionId, paymentIntentId, metadata, paidAt);
+        if (keep) payShares(paymentIntentId);
+        return recorded;
+    }
+
+    /** @return false if this payment came after the exclusive was sold and is being refunded */
+    private boolean settleExclusive(String sessionId, String paymentIntentId, Map<String, String> metadata,
+            Instant paidAt) {
+        boolean split = metadata.get("share0") != null;
         String postId = metadata.get("postId");
         String buyerId = metadata.get("buyerId");
         if (LicenseTier.parse(metadata.get("tier")) != LicenseTier.EXCLUSIVE) {
@@ -684,8 +814,9 @@ public class SellingService {
             SaleListing sale = post == null ? null : post.getSale();
             if (sale != null && sale.soldExclusively() && sale.getExclusiveSoldAt() != null
                     && paidAt.isAfter(sale.getExclusiveSoldAt())) {
-                refundTooLate(paymentIntentId, postId, metadata.get("postTitle"), metadata.get("buyerUserName"),
-                    metadata.get("sellerUserName"));
+                refundTooLate(paymentIntentId, split, postId, metadata.get("postTitle"),
+                    metadata.get("buyerUserName"), metadata.get("sellerUserName"));
+                return false;
             }
             return true;
         }
@@ -697,27 +828,33 @@ public class SellingService {
             Posts.class).getModifiedCount() > 0;
         if (!sold) {
             // Should never happen (the hold stops it), but never sell an exclusive twice
-            refundTooLate(paymentIntentId, postId, metadata.get("postTitle"), metadata.get("buyerUserName"),
+            refundTooLate(paymentIntentId, split, postId, metadata.get("postTitle"), metadata.get("buyerUserName"),
                 metadata.get("sellerUserName"));
-            return true;
+            return false;
         }
         closeCheckouts(postId, Set.of(), sessionId);
         // Leases paid after this but recorded before it (Stripe doesn't promise the order)
         for (PostPurchase late : purchases.leasesPaidAfter(postId, paidAt)) {
-            refundTooLate(late.getPaymentIntentId(), postId, late.getPostTitle(), late.getBuyerUserName(),
+            refundTooLate(late.getPaymentIntentId(), late.split(), postId, late.getPostTitle(), late.getBuyerUserName(),
                 late.getSellerUserName());
         }
         return true;
     }
 
-    /** Paid just after someone else bought the exclusive: all their money back (the refund webhook ends the licence) */
-    private void refundTooLate(String paymentIntentId, String postId, String title, String buyer, String seller) {
+    /** Paid just after someone else bought the exclusive: all their money back */
+    private void refundTooLate(String paymentIntentId, boolean split, String postId, String title, String buyer, String seller) {
         System.err.println("Selling: post " + postId + " was already sold exclusively; refunding " + paymentIntentId);
         try {
-            stripe.refundInFull(paymentIntentId, "exclusive_already_sold");
+            stripe.refundInFull(paymentIntentId, "exclusive_already_sold", split);
         } catch (StripeException e) {
             System.err.println("Stripe: REFUND NEEDED BY HAND for " + paymentIntentId + ": " + e.getMessage());
             return; // don't tell the buyer they were refunded
+        }
+        try {
+            // Now rather than when the refund webhook comes, so a repeated payment webhook can't pay anyone
+            recordRefund(paymentIntentId);
+        } catch (RuntimeException e) {
+            System.err.println("Selling: the refund webhook will finish " + paymentIntentId + ": " + e.getMessage());
         }
         if (buyer != null) {
             notificationService.notify(buyer, postId, seller, "Someone bought the exclusive for '" + title
@@ -725,7 +862,58 @@ public class SellingService {
         }
     }
 
-    /** A full refund (or lost dispute): access goes, and a refunded exclusive goes back on sale */
+    /** Pays everyone their part of a split sale (nothing to do for other sales, or parts already paid) */
+    public void payShares(String paymentIntentId) {
+        for (PostPurchase p : purchases.byPaymentIntent(paymentIntentId)) {
+            if (!p.split() || !PostPurchase.PAID.equals(p.getStatus())) continue;
+            boolean failed = false;
+            String charge = null;
+            for (SaleShare share : p.getShares()) {
+                if (share.getTransferId() != null || share.getCents() <= 0) continue;
+                try {
+                    if (charge == null) charge = stripe.chargeOf(paymentIntentId);
+                    String transfer = stripe.transferShare(paymentIntentId, charge, share.getAccountId(),
+                        share.getUserId(), share.getCents(), p.getCurrency());
+                    purchases.markSharePaid(p.getId(), share.getUserId(), transfer);
+                } catch (StripeException e) {
+                    failed = true;
+                    System.err.println("Stripe: couldn't pay " + share.getUserName() + " " + share.getCents()
+                        + " cents of " + paymentIntentId + ": " + e.getMessage());
+                }
+            }
+            // Refunded while this was paying out: take back what just went
+            PostPurchase now = purchases.findById(p.getId()).orElse(p);
+            if (PostPurchase.REFUNDED.equals(now.getStatus())) {
+                reverseShares(paymentIntentId);
+            } else if (failed) {
+                throw new IllegalStateException("Some shares of " + paymentIntentId + " weren't paid; trying again later");
+            }
+        }
+    }
+
+    /** Takes back everyone's part of a refunded split sale */
+    private void reverseShares(String paymentIntentId) {
+        boolean failed = false;
+        for (PostPurchase p : purchases.byPaymentIntent(paymentIntentId)) {
+            if (!p.split() || !PostPurchase.REFUNDED.equals(p.getStatus())) continue;
+            for (SaleShare share : p.getShares()) {
+                if (share.getTransferId() == null || share.isReversed()) continue;
+                try {
+                    stripe.reverseTransfer(share.getTransferId());
+                    purchases.markShareReversed(p.getId(), share.getUserId());
+                } catch (StripeException e) {
+                    failed = true;
+                    System.err.println("Stripe: couldn't take back transfer " + share.getTransferId() + " from "
+                        + share.getUserName() + " (REVERSE BY HAND if this keeps failing): " + e.getMessage());
+                }
+            }
+        }
+        if (failed) {
+            throw new IllegalStateException("Some shares of " + paymentIntentId + " weren't taken back; trying again later");
+        }
+    }
+
+    /** A full refund (or lost dispute): access goes, everyone's part of a split sale is taken back, and a refunded exclusive goes back on sale */
     public int recordRefund(String paymentIntentId) {
         List<PostPurchase> changed = purchases.markRefunded(paymentIntentId, Instant.now());
         for (PostPurchase p : changed) {
@@ -741,6 +929,7 @@ public class SellingService {
                 new Update().unset("sale.exclusiveBuyerId").unset("sale.exclusiveSoldAt").set("price", post.getSale().lowestPriceCents() / 100.0),
                 Posts.class);
         }
+        reverseShares(paymentIntentId);
         return changed.size();
     }
 

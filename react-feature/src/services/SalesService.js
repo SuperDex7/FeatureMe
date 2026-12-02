@@ -19,6 +19,9 @@ export const getPayoutDashboard = () => api.post("/purchases/seller/dashboard").
 /** Which licences are on sale and their prices in dollars, e.g. { BASIC: 25, EXCLUSIVE: 0 } (0 = off) */
 export const updateListing = (postId, prices) =>
   api.put(`/purchases/posts/${postId}/listing`, { prices }).then((r) => r.data);
+/** Your share of these posts' sales: [{ postId, percent, tiers: [{ name, priceCents, yourCents }] }] */
+export const getMySplits = (postIds) =>
+  postIds.length ? api.get("/purchases/my-splits", { params: { ids: postIds.join(",") } }).then((r) => r.data) : Promise.resolve([]);
 /** Posts you uploaded for sale, newest first, including ones off sale */
 export const getMyListings = (page = 0, size = 20) =>
   api.get("/purchases/seller/listings", { params: { page, size } }).then((r) => r.data);

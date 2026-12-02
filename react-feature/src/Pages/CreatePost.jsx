@@ -63,6 +63,7 @@ function CreatePost() {
   const [tiers, setTiers] = useState(() => Object.fromEntries(TIERS.map((t) => [t.id, { on: t.on, price: t.price }])));
   const [preview, setPreview] = useState("FULL"); // FULL | CLIP
   const [stems, setStems] = useState(null);
+  const [splits, setSplits] = useState({}); // featured artist -> percent of your earnings
   const [seller, setSeller] = useState(null); // payout setup; null while loading or unavailable
   const [file, setFile] = useState(null);
   const [dragging, setDragging] = useState(false);
@@ -97,6 +98,12 @@ function CreatePost() {
   });
   const activeTiers = tierRows.filter((t) => t.active);
   const lowestCents = activeTiers.filter((t) => t.valid).reduce((min, t) => Math.min(min, t.cents), Infinity);
+  const splitOf = (userName) => splits[userName] || 0;
+  const splitTotal = features.reduce((sum, u) => sum + splitOf(u.userName), 0);
+  // Same rounding as the server: artists round down, the rest is yours
+  const splitCents = (share, percent) => Math.floor((share * percent) / 100);
+  const ownCents = (share) => share - features.reduce((sum, u) => sum + splitCents(share, splitOf(u.userName)), 0);
+  const splitTiers = activeTiers.filter((t) => t.valid);
   const stemsNeeded = activeTiers.some((t) => t.needsStems);
   const setTier = (id, change) => {
     setTiers((prev) => ({ ...prev, [id]: { ...prev[id], ...change } }));
@@ -160,6 +167,8 @@ function CreatePost() {
   };
 
   const toggleFeature = (user) => {
+    // Adding someone again starts them at 0%
+    setSplits((prev) => ({ ...prev, [user.userName]: 0 }));
     setFeatures((prev) => (
       prev.some((u) => u.userName === user.userName)
         ? prev.filter((u) => u.userName !== user.userName)
@@ -213,6 +222,7 @@ function CreatePost() {
       formData.append("listing", JSON.stringify({
         prices: Object.fromEntries(activeTiers.map((t) => [t.id, t.cents / 100])),
         preview,
+        splits: Object.fromEntries(features.filter((u) => splitOf(u.userName) > 0).map((u) => [u.userName, splitOf(u.userName)])),
       }));
       // Stems go to the Stems lease and the exclusive
       if (stems && (stemsNeeded || activeTiers.some((t) => t.id === "EXCLUSIVE"))) formData.append("stems", stems);
@@ -491,6 +501,41 @@ function CreatePost() {
                         You get {100 - feePercent}% of each price. Buyers also pay a small service fee on top, and get a licence PDF with the terms.
                       </p>
                     </fieldset>
+
+                    {features.length > 0 && (
+                      <fieldset className="fm-create__tiers fm-create__splits">
+                        <legend className="fm-field__label">Share sales with featured artists</legend>
+                        {features.map((user) => {
+                          const percent = splitOf(user.userName);
+                          return (
+                            <div key={user.userName} className="fm-create__split">
+                              <label htmlFor={`fm-split-${user.userName}`}>{user.userName}</label>
+                              <output htmlFor={`fm-split-${user.userName}`}>{percent}%</output>
+                              <input
+                                id={`fm-split-${user.userName}`}
+                                type="range"
+                                min="0"
+                                max="100"
+                                value={percent}
+                                onChange={(e) => setSplits((prev) => ({ ...prev, [user.userName]: Math.min(Number(e.target.value), 100 - (splitTotal - percent)) }))}
+                              />
+                              {percent > 0 && (
+                                <span className="fm-field__hint">
+                                  Gets {splitTiers.map((t) => `${formatCents(splitCents(t.share, percent))} per ${t.name}`).join(" · ")}
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })}
+                        <p className="fm-field__hint">
+                          {splitTotal > 0
+                            ? `You keep ${100 - splitTotal}%: ${splitTiers.map((t) => `${formatCents(ownCents(t.share))} per ${t.name}`).join(" · ")}. `
+                            : "Right now you keep it all. "}
+                          Percentages are of your share, after FeatureMe&apos;s {feePercent}%. They see theirs before accepting, and it can&apos;t be changed later.
+                          {splitTotal > 0 && " Nobody can buy this until they've set up payouts."}
+                        </p>
+                      </fieldset>
+                    )}
 
                     <div className="fm-field">
                       <span className="fm-field__label">

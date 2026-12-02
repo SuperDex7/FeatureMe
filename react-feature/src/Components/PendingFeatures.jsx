@@ -6,6 +6,7 @@ import Dialog from "./ui/Dialog";
 import Icon from "./ui/Icon";
 import PlusBadge from "./ui/PlusBadge";
 import api, { getCurrentUser } from "../services/AuthService";
+import { formatCents, getMySplits } from "../services/SalesService";
 import { bannerStyle } from "../utils/banner";
 import { recordView } from "../utils/views";
 import "./PendingFeatures.css";
@@ -35,6 +36,7 @@ function PendingFeatures() {
   const [requests, setRequests] = useState([]);
   const [currentUser, setCurrentUser] = useState(null);
   const [status, setStatus] = useState("loading");
+  const [splits, setSplits] = useState({}); // post id -> your share; null if it couldn't be loaded
   const [playing, setPlaying] = useState(null);
   const [busy, setBusy] = useState(null);
   const [notice, setNotice] = useState(null);
@@ -44,8 +46,15 @@ function PendingFeatures() {
     Promise.allSettled([api.get("/posts/pending-features"), getCurrentUser()]).then(([pending, user]) => {
       if (user.status === "fulfilled") setCurrentUser(user.value || null);
       if (pending.status === "fulfilled") {
-        setRequests(Array.isArray(pending.value.data) ? pending.value.data : []);
-        setStatus("ready");
+        const list = Array.isArray(pending.value.data) ? pending.value.data : [];
+        // Your share of the sales is shown before you can accept
+        getMySplits(list.filter((r) => r.saleStatus).map((r) => r.id))
+          .then((mine) => setSplits(Object.fromEntries(mine.map((s) => [s.postId, s]))))
+          .catch(() => setSplits(null))
+          .finally(() => {
+            setRequests(list);
+            setStatus("ready");
+          });
       } else {
         console.error("Error fetching pending requests:", pending.reason);
         setStatus("error");
@@ -164,6 +173,18 @@ function PendingFeatures() {
                         </p>
                       )}
 
+                      {request.saleStatus && (splits === null ? (
+                        <p className="fm-request__split" role="alert">Couldn&apos;t load your share of the sales. Refresh before you accept.</p>
+                      ) : splits[request.id] ? (
+                        <div className="fm-request__split">
+                          <p><strong>You get {splits[request.id].percent}% of what {author.userName} earns from each sale.</strong></p>
+                          <p>{splits[request.id].tiers.map((t) => `${t.name} (${formatCents(t.priceCents)}): ${formatCents(t.yourCents)}`).join(" · ")}</p>
+                          <p>Your percent can&apos;t change after you accept, but {author.userName} can change the prices. You need <a href="/selling" target="_blank" rel="noopener">payouts set up</a> before it can sell. Accepting agrees to the <a href="/seller-terms" target="_blank" rel="noopener">seller terms</a>.</p>
+                        </div>
+                      ) : (
+                        <p className="fm-request__split">This is for sale, and you don&apos;t get a share of the sales.</p>
+                      ))}
+
                       {isPlaying && (
                         <div className="fm-request__player">
                           <AudioPlayer2 key={request.id} src={request.music} title={request.title} postId={request.id} onClose={() => setPlaying(null)} />
@@ -171,7 +192,7 @@ function PendingFeatures() {
                       )}
 
                       <div className="fm-request__actions">
-                        <button type="button" className="fm-btn fm-btn--primary" onClick={() => respond(request, true)} disabled={busy === request.id}>
+                        <button type="button" className="fm-btn fm-btn--primary" onClick={() => respond(request, true)} disabled={busy === request.id || Boolean(request.saleStatus && splits === null)}>
                           <Icon name="check" size={18} strokeWidth={2.4} />
                           {busy === request.id ? "Saving…" : "Accept"}
                         </button>
