@@ -3,9 +3,11 @@ package Feat.FeatureMe.Service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -38,6 +40,7 @@ import com.stripe.exception.StripeException;
 import Feat.FeatureMe.Entity.PostPurchase;
 import Feat.FeatureMe.Entity.Posts;
 import Feat.FeatureMe.Entity.SaleListing;
+import Feat.FeatureMe.Entity.SellerTermsAcceptance;
 import Feat.FeatureMe.Entity.User;
 import Feat.FeatureMe.Repository.PostsRepository;
 
@@ -69,7 +72,7 @@ class SellingServiceTest {
         notifications = mock(NotificationService.class);
         SalePricing pricing = new SalePricing(15, 300, 500000, new BigDecimal("4.4"), 30);
         selling = new SellingService(mongo, postsRepository, stripe, pricing, purchases, s3, audio, notifications,
-            "https://featureme.test/");
+            "https://featureme.test/", false);
 
         seller = user("s1", "seller");
         seller.setStripeConnectAccountId("acct_1");
@@ -87,12 +90,13 @@ class SellingServiceTest {
         when(purchases.paidPurchases(anyString(), anyString())).thenReturn(List.of());
         when(purchases.salesOf(anyString())).thenReturn(new PostPurchaseService.SalesSummary(0, 0));
         when(stripe.createPostCheckout(any(), anyString(), anyString(), anyString(), anyString(), any(), any(),
-            anyString(), anyString())).thenReturn(new StripeConnectGateway.Checkout("cs_1", "https://checkout.stripe.test/cs_1"));
+            anyString(), anyString(), any())).thenReturn(new StripeConnectGateway.Checkout("cs_1", "https://checkout.stripe.test/cs_1"));
         when(s3.privateDownloadUrl(anyString(), any(), any())).thenAnswer(i -> "https://signed/" + i.getArgument(0));
         org.mockito.Mockito.doAnswer(i -> { uploadedKeys.add(i.getArgument(0)); return null; })
             .when(s3).uploadPrivateFile(anyString(), any(), anyLong());
         when(audio.probe(any())).thenReturn(new AudioProcessor.AudioInfo("pcm_s16le", 180));
         when(mongo.updateFirst(any(Query.class), any(Update.class), eq(Posts.class))).thenReturn(updated(1));
+        when(mongo.exists(any(Query.class), eq(SellerTermsAcceptance.class))).thenReturn(true);
     }
 
     private static UpdateResult updated(long n) {
@@ -280,7 +284,8 @@ class SellingServiceTest {
         assertThat(basic.files()).containsExactly("MP3");
         // No stems uploaded, so the exclusive delivers MP3 + WAV
         assertThat(view.tiers().get(2).files()).containsExactly("MP3", "WAV");
-        assertThat(view.commonTerms()).isNotEmpty();
+        // The whole licence wording, not just the tier's own lines
+        assertThat(basic.terms()).isEqualTo(LicenseTier.BASIC.text("seller").getTerms());
     }
 
     @Test
@@ -306,7 +311,7 @@ class SellingServiceTest {
         ArgumentCaptor<Map<String, String>> metadata = ArgumentCaptor.forClass(Map.class);
         verify(stripe).createPostCheckout(quote.capture(), eq("acct_1"), eq("Night Drive"), eq("Premium lease"),
             eq("seller"), eq("buyer@example.com"), metadata.capture(),
-            eq("https://featureme.test/post/p1?purchase=success&tier=PREMIUM"), anyString());
+            eq("https://featureme.test/post/p1?purchase=success&tier=PREMIUM"), anyString(), isNull());
         assertThat(quote.getValue().priceCents()).isEqualTo(5000);
         assertThat(quote.getValue().sellerCents()).isEqualTo(4250);
         assertThat(metadata.getValue()).containsEntry("tier", "PREMIUM")
@@ -354,14 +359,14 @@ class SellingServiceTest {
             .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.CONFLICT))
             .hasMessageContaining("checking out the exclusive");
         verify(stripe, never()).createPostCheckout(any(), anyString(), anyString(), anyString(), anyString(), any(),
-            any(), anyString(), anyString());
+            any(), anyString(), anyString(), any());
     }
 
     @Test
     @DisplayName("if Stripe fails, the exclusive hold is let go")
     void exclusiveHoldReleasedOnStripeError() throws StripeException {
         when(stripe.createPostCheckout(any(), anyString(), anyString(), anyString(), anyString(), any(), any(),
-            anyString(), anyString())).thenThrow(new com.stripe.exception.ApiConnectionException("down"));
+            anyString(), anyString(), any())).thenThrow(new com.stripe.exception.ApiConnectionException("down"));
         assertThatThrownBy(() -> selling.checkout("p1", "EXCLUSIVE", buyer))
             .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.BAD_GATEWAY));
         ArgumentCaptor<Update> updates = ArgumentCaptor.forClass(Update.class);
@@ -393,8 +398,8 @@ class SellingServiceTest {
     @Test
     @DisplayName("a paid exclusive takes the post off sale")
     void exclusiveSale() throws StripeException {
-        when(purchases.recordPaid(anyString(), anyString(), any(), any(), any())).thenReturn(true);
-        assertThat(selling.recordSale("cs_1", "pi_1", paidMetadata("EXCLUSIVE"), "Jane Doe")).isTrue();
+        when(purchases.recordPaid(anyString(), anyString(), any(), any(), anyBoolean(), any())).thenReturn(true);
+        assertThat(selling.recordSale("cs_1", "pi_1", paidMetadata("EXCLUSIVE"), "Jane Doe", false)).isTrue();
         ArgumentCaptor<Update> update = ArgumentCaptor.forClass(Update.class);
         verify(mongo).updateFirst(any(Query.class), update.capture(), eq(Posts.class));
         assertThat((Document) update.getValue().getUpdateObject().get("$set"))
@@ -405,19 +410,19 @@ class SellingServiceTest {
     @Test
     @DisplayName("an exclusive is never sold twice: a second payment is refunded in full")
     void exclusiveSoldTwiceRefunds() throws StripeException {
-        when(purchases.recordPaid(anyString(), anyString(), any(), any(), any())).thenReturn(true);
+        when(purchases.recordPaid(anyString(), anyString(), any(), any(), anyBoolean(), any())).thenReturn(true);
         when(mongo.updateFirst(any(Query.class), any(Update.class), eq(Posts.class))).thenReturn(updated(0));
-        selling.recordSale("cs_2", "pi_2", paidMetadata("EXCLUSIVE"), null);
+        selling.recordSale("cs_2", "pi_2", paidMetadata("EXCLUSIVE"), null, false);
         verify(stripe).refundInFull(eq("pi_2"), anyString());
     }
 
     @Test
     @DisplayName("a repeated webhook or a lease doesn't touch the post")
     void leaseOrRepeat() throws StripeException {
-        when(purchases.recordPaid(anyString(), anyString(), any(), any(), any())).thenReturn(true);
-        selling.recordSale("cs_3", "pi_3", paidMetadata("BASIC"), null);
-        when(purchases.recordPaid(anyString(), anyString(), any(), any(), any())).thenReturn(false);
-        selling.recordSale("cs_1", "pi_1", paidMetadata("EXCLUSIVE"), null);
+        when(purchases.recordPaid(anyString(), anyString(), any(), any(), anyBoolean(), any())).thenReturn(true);
+        selling.recordSale("cs_3", "pi_3", paidMetadata("BASIC"), null, false);
+        when(purchases.recordPaid(anyString(), anyString(), any(), any(), anyBoolean(), any())).thenReturn(false);
+        selling.recordSale("cs_1", "pi_1", paidMetadata("EXCLUSIVE"), null, false);
         verify(mongo, never()).updateFirst(any(Query.class), any(Update.class), eq(Posts.class));
     }
 
@@ -516,5 +521,73 @@ class SellingServiceTest {
         assertThat(SellingService.cleanFileName(null)).isEqualTo("download");
         assertThat(SellingService.baseName("Night/Drive: 2", "x.wav")).isEqualTo("NightDrive 2");
         assertThat(SellingService.baseName("", "my beat.wav")).isEqualTo("my beat");
+    }
+
+    // ---- terms ----
+
+    @Test
+    @DisplayName("a creator can't list a post until they've agreed to the current seller terms")
+    void termsBeforeSelling() throws StripeException {
+        when(stripe.accountState("acct_1")).thenReturn(new StripeConnectGateway.AccountState(true, true, true));
+        when(mongo.exists(any(Query.class), eq(SellerTermsAcceptance.class))).thenReturn(false);
+        assertThatThrownBy(() -> selling.prepareListing(newPost(), prices("BASIC", 25), wav(), null, seller))
+            .hasMessageContaining("seller terms")
+            .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.CONFLICT));
+        assertThatThrownBy(() -> selling.updateListing("p1", Map.of("BASIC", 30.0), seller))
+            .hasMessageContaining("seller terms");
+        assertThat(uploadedKeys).isEmpty();
+        assertThat(selling.sellerStatus(seller).termsAccepted()).isFalse();
+
+        ArgumentCaptor<Query> query = ArgumentCaptor.forClass(Query.class);
+        verify(mongo, org.mockito.Mockito.atLeastOnce()).exists(query.capture(), eq(SellerTermsAcceptance.class));
+        assertThat(query.getValue().getQueryObject()).containsEntry("userId", "s1")
+            .containsEntry("version", SaleTerms.SELLER_VERSION);
+    }
+
+    @Test
+    @DisplayName("taking a post off sale doesn't need the seller terms")
+    void unlistWithoutTerms() {
+        when(mongo.exists(any(Query.class), eq(SellerTermsAcceptance.class))).thenReturn(false);
+        selling.updateListing("p1", Map.of("BASIC", 0.0), seller);
+        verify(mongo).updateFirst(any(Query.class), any(Update.class), eq(Posts.class));
+    }
+
+    @Test
+    @DisplayName("agreeing is saved once per version with the time, and only for the current version")
+    void acceptTerms() {
+        assertThatThrownBy(() -> selling.acceptSellerTerms("2020-01-01", seller)).hasMessageContaining("updated");
+        assertThatThrownBy(() -> selling.acceptSellerTerms(null, seller))
+            .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.CONFLICT));
+        verify(mongo, never()).upsert(any(Query.class), any(Update.class), eq(SellerTermsAcceptance.class));
+
+        selling.acceptSellerTerms(SaleTerms.SELLER_VERSION, seller);
+        ArgumentCaptor<Query> query = ArgumentCaptor.forClass(Query.class);
+        ArgumentCaptor<Update> update = ArgumentCaptor.forClass(Update.class);
+        verify(mongo).upsert(query.capture(), update.capture(), eq(SellerTermsAcceptance.class));
+        assertThat(query.getValue().getQueryObject()).containsEntry("userId", "s1")
+            .containsEntry("version", SaleTerms.SELLER_VERSION);
+        // Only written on insert, so agreeing again keeps the first time
+        assertThat(update.getValue().getUpdateObject().keySet()).containsExactly("$setOnInsert");
+        assertThat((Document) update.getValue().getUpdateObject().get("$setOnInsert")).containsKey("acceptedAt");
+
+        when(mongo.upsert(any(Query.class), any(Update.class), eq(SellerTermsAcceptance.class)))
+            .thenThrow(new org.springframework.dao.DuplicateKeyException("dup"));
+        selling.acceptSellerTerms(SaleTerms.SELLER_VERSION, seller);
+    }
+
+    @Test
+    @DisplayName("with the tick box on, checkout asks the buyer to agree and notes which terms")
+    @SuppressWarnings("unchecked")
+    void termsCheckbox() throws StripeException {
+        selling = new SellingService(mongo, postsRepository, stripe,
+            new SalePricing(15, 300, 500000, new BigDecimal("4.4"), 30), purchases, s3, audio, notifications,
+            "https://featureme.test/", true);
+        selling.checkout("p1", "BASIC", buyer);
+        ArgumentCaptor<Map<String, String>> metadata = ArgumentCaptor.forClass(Map.class);
+        ArgumentCaptor<String> message = ArgumentCaptor.forClass(String.class);
+        verify(stripe).createPostCheckout(any(), anyString(), anyString(), anyString(), anyString(), any(),
+            metadata.capture(), anyString(), anyString(), message.capture());
+        assertThat(metadata.getValue()).containsEntry("termsVersion", SaleTerms.BUYER_VERSION);
+        assertThat(message.getValue()).contains("Basic lease", "https://featureme.test/buyer-terms");
     }
 }

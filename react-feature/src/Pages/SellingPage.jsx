@@ -2,10 +2,12 @@ import { useEffect, useState } from "react";
 import Header from "../Components/Header";
 import Footer from "../Components/Footer";
 import Icon from "../Components/ui/Icon";
+import SellerTerms from "../Components/SellerTerms";
 import { formatCents, getMySales, getPayoutDashboard, getSellerStatus, saleError, startPayoutSetup } from "../services/SalesService";
 import "../Styling/SalesPages.css";
 
 const STEPS = [
+  { title: "Agree to the seller terms", text: "The short version: only sell music that's yours, with no uncleared samples." },
   { title: "Set up payouts", text: "Stripe asks for your details and bank account. It takes a few minutes, and FeatureMe never sees your bank details." },
   { title: "Choose Sell licences on a post", text: "Upload the full-quality WAV, add stems if you have them, and price each licence: Basic, Premium, Stems and Exclusive." },
   { title: "Get paid", text: "Each sale goes to your Stripe account and is paid out to your bank after a short hold." },
@@ -75,12 +77,22 @@ function SellingPage() {
             </div>
           )}
 
+          {state === "ready" && status && !status.termsAccepted && (
+            <section className="fm-card fm-sales__card" aria-labelledby="fm-sales-terms">
+              <h2 id="fm-sales-terms" className="fm-sales__card-title"><Icon name="check" />Seller terms</h2>
+              <p className="fm-sales__muted">
+                {status.ready ? "Read and agree to the current seller terms before you put anything else on sale." : "Read and agree to these first, then set up payouts."}
+              </p>
+              <SellerTerms onAccepted={() => setStatus((s) => ({ ...s, termsAccepted: true }))} />
+            </section>
+          )}
+
           {state === "ready" && status && (
             <section className="fm-card fm-sales__card" aria-labelledby="fm-sales-payouts">
               <h2 id="fm-sales-payouts" className="fm-sales__card-title"><Icon name="wallet" />Payouts</h2>
               {status.ready ? (
                 <>
-                  <p className="fm-sales__status fm-sales__status--ok"><Icon name="check" size={18} strokeWidth={2.4} />You can sell posts.</p>
+                  <p className="fm-sales__status fm-sales__status--ok"><Icon name="check" size={18} strokeWidth={2.4} />{status.termsAccepted ? "You can sell posts." : "Payouts are set up."}</p>
                   {!status.payoutsEnabled && (
                     <p className="fm-sales__muted">Stripe still needs a few details before it can pay out to your bank. Sales are held for you until then.</p>
                   )}
@@ -92,7 +104,7 @@ function SellingPage() {
                     Money from each sale is held for {status.payoutDelayDays ?? 7} days before Stripe pays it out, so a refund for a bad file can still come out of the sale.
                   </p>
                   <div className="fm-sales__actions">
-                    <a href="/create-post" className="fm-btn fm-btn--primary">Sell a new post</a>
+                    {status.termsAccepted && <a href="/create-post" className="fm-btn fm-btn--primary">Sell a new post</a>}
                     <button type="button" className="fm-btn fm-btn--secondary" onClick={() => openStripe(getPayoutDashboard)} disabled={busy}>
                       {busy ? "Opening Stripe…" : "Payouts and tax forms"}
                     </button>
@@ -108,7 +120,7 @@ function SellingPage() {
                       : "Connect a payout account to start selling."}
                   </p>
                   <div className="fm-sales__actions">
-                    <button type="button" className="fm-btn fm-btn--primary" onClick={() => openStripe(startPayoutSetup)} disabled={busy}>
+                    <button type="button" className="fm-btn fm-btn--primary" onClick={() => openStripe(startPayoutSetup)} disabled={busy || !status.termsAccepted}>
                       {busy ? "Opening Stripe…" : status.connected ? "Continue with Stripe" : "Set up payouts"}
                     </button>
                     {status.connected && <button type="button" className="fm-btn fm-btn--secondary" onClick={load} disabled={busy}>Refresh</button>}

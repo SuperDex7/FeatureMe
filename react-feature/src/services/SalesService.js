@@ -1,4 +1,5 @@
 import api from "./AuthService";
+import { SELLER_TERMS_VERSION } from "../constants/saleTerms";
 
 // Buying and selling posts. Prices are in cents on the wire.
 
@@ -11,6 +12,8 @@ export const saleError = (err, fallback) =>
 
 // Creators
 export const getSellerStatus = () => api.get("/purchases/seller").then((r) => r.data);
+/** Agreeing to the seller terms, in the version this site shows */
+export const acceptSellerTerms = () => api.post("/purchases/seller/terms", { version: SELLER_TERMS_VERSION }).then((r) => r.data);
 export const startPayoutSetup = () => api.post("/purchases/seller/onboard").then((r) => r.data.url);
 export const getPayoutDashboard = () => api.post("/purchases/seller/dashboard").then((r) => r.data.url);
 /** Which licences are on sale and their prices in dollars, e.g. { BASIC: 25, EXCLUSIVE: 0 } (0 = off) */

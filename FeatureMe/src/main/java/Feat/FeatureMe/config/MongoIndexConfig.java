@@ -451,6 +451,15 @@ public class MongoIndexConfig implements CommandLineRunner {
         } catch (Exception e) {
             System.err.println("Error creating purchase report indexes: " + e.getMessage());
         }
+        try {
+            mongoTemplate.indexOps("seller_terms_acceptances").ensureIndex(new Index()
+                .on("userId", org.springframework.data.domain.Sort.Direction.ASC)
+                .on("version", org.springframework.data.domain.Sort.Direction.ASC)
+                .unique()
+                .named("user_version_idx"));
+        } catch (Exception e) {
+            System.err.println("Error creating seller terms indexes: " + e.getMessage());
+        }
     }
 
     private void createNotificationIndexes() {

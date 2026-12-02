@@ -78,7 +78,7 @@ class PurchaseControllerTest {
     void quoteIsPublic() throws Exception {
         when(selling.listing(eq("p1"), any())).thenReturn(new SellingService.ListingView("FOR_SALE", 3, "FULL", false,
             List.of(new SellingService.TierOffer("BASIC", "Basic lease", 300, 46, 346, 255, List.of("MP3"), List.of("x"))),
-            List.of("credit"), "usd"));
+            "usd"));
         mockMvc.perform(get("/api/purchases/quote/p1"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.salesCount").value(3))
@@ -96,7 +96,19 @@ class PurchaseControllerTest {
         mockMvc.perform(get("/api/purchases/license/pur_1")).andExpect(status().isUnauthorized());
         mockMvc.perform(post("/api/purchases/report/p1").with(csrf()).contentType("application/json")
             .content("{\"reason\":\"WRONG_FILE\"}")).andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/purchases/seller/terms").with(csrf()).contentType("application/json")
+            .content("{\"version\":\"x\"}")).andExpect(status().isUnauthorized());
         verify(selling, never()).checkout(anyString(), any(), any());
+        verify(selling, never()).acceptSellerTerms(any(), any());
+    }
+
+    @Test
+    @WithMockUser(username = "buyer@example.com")
+    @DisplayName("agreeing to the seller terms sends the version that was shown")
+    void acceptTerms() throws Exception {
+        mockMvc.perform(post("/api/purchases/seller/terms").with(csrf()).contentType("application/json")
+            .content("{\"version\":\"2026-12-02\"}")).andExpect(status().isOk());
+        verify(selling).acceptSellerTerms("2026-12-02", buyer);
     }
 
     @Test

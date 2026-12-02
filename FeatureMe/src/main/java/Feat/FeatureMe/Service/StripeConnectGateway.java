@@ -126,11 +126,13 @@ public class StripeConnectGateway {
     /**
      * Checkout for one licence of a post. The buyer sees two lines (the
      * licence and the service fee); the creator's share goes to their account
-     * and the rest stays with FeatureMe.
+     * and the rest stays with FeatureMe. With a termsMessage the buyer has to
+     * tick it before paying (Stripe refuses this unless a terms of service URL
+     * is set in its dashboard).
      */
     public Checkout createPostCheckout(SalePricing.Quote quote, String sellerAccountId, String postTitle,
             String licenseName, String sellerUserName, String buyerEmail, Map<String, String> metadata,
-            String successUrl, String cancelUrl) throws StripeException {
+            String successUrl, String cancelUrl, String termsMessage) throws StripeException {
         SessionCreateParams.PaymentIntentData.Builder payment = SessionCreateParams.PaymentIntentData.builder()
             .setApplicationFeeAmount(quote.applicationFeeCents())
             .setTransferData(SessionCreateParams.PaymentIntentData.TransferData.builder()
@@ -154,6 +156,16 @@ public class StripeConnectGateway {
                 "Covers card processing"))
             .setPaymentIntentData(payment.build());
         metadata.forEach(session::putMetadata);
+        if (termsMessage != null) {
+            session
+                .setConsentCollection(SessionCreateParams.ConsentCollection.builder()
+                    .setTermsOfService(SessionCreateParams.ConsentCollection.TermsOfService.REQUIRED)
+                    .build())
+                .setCustomText(SessionCreateParams.CustomText.builder()
+                    .setTermsOfServiceAcceptance(SessionCreateParams.CustomText.TermsOfServiceAcceptance.builder()
+                        .setMessage(termsMessage).build())
+                    .build());
+        }
 
         Session created = Session.create(session.build());
         return new Checkout(created.getId(), created.getUrl());

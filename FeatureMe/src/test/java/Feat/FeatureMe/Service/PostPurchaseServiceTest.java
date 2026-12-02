@@ -40,7 +40,7 @@ class PostPurchaseServiceTest {
         Map.entry("tier", "PREMIUM"), Map.entry("buyerId", "b1"), Map.entry("buyerUserName", "buyer"),
         Map.entry("sellerId", "s1"), Map.entry("sellerUserName", "seller"), Map.entry("priceCents", "500"),
         Map.entry("sellerCents", "425"), Map.entry("mp3Key", "private/downloads/a.mp3"),
-        Map.entry("wavKey", "private/downloads/a.wav"));
+        Map.entry("wavKey", "private/downloads/a.wav"), Map.entry("termsVersion", "2026-12-02"));
 
     @BeforeEach
     void setUp() {
@@ -54,7 +54,7 @@ class PostPurchaseServiceTest {
     void recordsOnce() {
         when(mongo.upsert(any(Query.class), any(Update.class), eq(PostPurchase.class)))
             .thenReturn(UpdateResult.acknowledged(0, 0L, new BsonString("new")));
-        assertThat(purchases.recordPaid("cs_1", "pi_1", metadata, "Jane Doe", Instant.EPOCH)).isTrue();
+        assertThat(purchases.recordPaid("cs_1", "pi_1", metadata, "Jane Doe", true, Instant.EPOCH)).isTrue();
 
         ArgumentCaptor<Query> query = ArgumentCaptor.forClass(Query.class);
         ArgumentCaptor<Update> update = ArgumentCaptor.forClass(Update.class);
@@ -64,7 +64,8 @@ class PostPurchaseServiceTest {
         assertThat(onInsert).containsEntry("status", "PAID").containsEntry("priceCents", 500L)
             .containsEntry("sellerCents", 425L).containsEntry("paymentIntentId", "pi_1")
             .containsEntry("createdAt", Instant.EPOCH).containsEntry("tier", "PREMIUM")
-            .containsEntry("wavKey", "private/downloads/a.wav").containsEntry("buyerName", "Jane Doe");
+            .containsEntry("wavKey", "private/downloads/a.wav").containsEntry("buyerName", "Jane Doe")
+            .containsEntry("acceptedTermsVersion", "2026-12-02");
         // The licence wording is saved with the purchase, producer filled in
         Feat.FeatureMe.Entity.LicenseText license = (Feat.FeatureMe.Entity.LicenseText) onInsert.get("license");
         assertThat(license.getName()).isEqualTo("Premium lease");
@@ -84,11 +85,11 @@ class PostPurchaseServiceTest {
     void duplicates() {
         when(mongo.upsert(any(Query.class), any(Update.class), eq(PostPurchase.class)))
             .thenReturn(UpdateResult.acknowledged(1, 0L, null));
-        assertThat(purchases.recordPaid("cs_1", "pi_1", metadata, "Jane Doe", Instant.EPOCH)).isFalse();
+        assertThat(purchases.recordPaid("cs_1", "pi_1", metadata, "Jane Doe", false, Instant.EPOCH)).isFalse();
 
         when(mongo.upsert(any(Query.class), any(Update.class), eq(PostPurchase.class)))
             .thenThrow(new DuplicateKeyException("dup"));
-        assertThat(purchases.recordPaid("cs_1", "pi_1", metadata, "Jane Doe", Instant.EPOCH)).isFalse();
+        assertThat(purchases.recordPaid("cs_1", "pi_1", metadata, "Jane Doe", false, Instant.EPOCH)).isFalse();
         verify(notifications, never()).notify(anyString(), anyString(), anyString(), anyString(), any());
         verify(mongo, never()).updateFirst(any(Query.class), any(Update.class), eq(Posts.class));
     }

@@ -314,6 +314,35 @@
   color: var(--fm-accent-text);
 }
 
+/* "I agree to the seller terms" (Selling page and New post) */
+.fm-seller-terms {
+  display: grid;
+  justify-items: start;
+  gap: var(--fm-space-3);
+}
+
+.fm-seller-terms__check {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--fm-space-2);
+  color: var(--fm-text-2);
+  cursor: pointer;
+}
+
+.fm-seller-terms__check input {
+  flex: none;
+  margin: 4px 0 0;
+  accent-color: var(--fm-accent);
+}
+
+.fm-seller-terms__check input:focus-visible {
+  box-shadow: var(--fm-focus-ring);
+}
+
+.fm-seller-terms a {
+  color: var(--fm-accent-text);
+}
+
 @media (max-width: 640px) {
   .fm-sales {
     padding: var(--fm-space-6) var(--fm-space-4) var(--fm-space-10);

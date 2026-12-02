@@ -93,9 +93,27 @@ All optional (defaults shown), in `application.properties` or the environment:
 | `payments.min-price-cents` | 300 | $3.00 |
 | `payments.max-price-cents` | 500000 | $5,000.00 (per licence) |
 | `payments.card-fee-percent` / `payments.card-fee-fixed-cents` | 4.4 / 30 | What the service fee is sized to cover |
+| `payments.terms-checkbox` | false | Stripe's "I agree" tick box; see Terms |
 | `STRIPE_CONNECT_WEBHOOK_SECRET` | empty | See step 2 |
 | `FRONTEND_URL` | `https://featureme.co` | Where Stripe sends people back to |
 | `REPORTS_EMAIL` | empty | Where "Not as described" reports are emailed (they're always saved in `purchase_reports`) |
+
+## Terms
+
+- Creators tick "I agree" on the Selling page (or while making a post) before
+  they can sell. Each acceptance is kept in `seller_terms_acceptances` with the
+  version and time. When the text of a terms page changes, change its version
+  in `SaleTerms.java` and `react-feature/src/constants/saleTerms.js` together;
+  creators then agree again before selling anything new.
+- Buyers see "By buying, you agree..." next to the buy button. Stripe's own
+  "I agree" tick box is off until you turn it on:
+  1. In the Stripe dashboard, in the business's public details settings, set
+     the terms of service URL to `https://featureme.co/buyer-terms`. Do it in
+     the sandbox and in live mode.
+  2. Set `payments.terms-checkbox=true` in `application.properties`.
+
+  Do step 1 first: Stripe refuses every checkout with the box on and no URL.
+  Each purchase then saves the version ticked (`acceptedTermsVersion`).
 
 ## Refunds and disputes
 
@@ -111,8 +129,9 @@ All optional (defaults shown), in `application.properties` or the environment:
 
 ## Before launch
 
-- Seller terms: have a lawyer review the licence template, and add a refunds
-  policy and a rule that creators must own what they sell.
+- Have a lawyer read the licence template (`LicenseTier.java`), `/seller-terms`
+  and `/buyer-terms`. They're drafts until then.
+- Turn on the terms tick box (see Terms below).
 - Sales tax on digital goods: consider turning on Stripe Tax.
 - Payouts are US-only for now (accounts are created with country US).
 - Uploads for sale can be up to 420 MB (150 MB master + 250 MB stems); nginx

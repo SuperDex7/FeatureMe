@@ -15,6 +15,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
@@ -29,6 +30,7 @@ import Feat.FeatureMe.Dto.NotificationsDTO;
 import Feat.FeatureMe.Entity.PostPurchase;
 import Feat.FeatureMe.Entity.Posts;
 import Feat.FeatureMe.Entity.SaleListing;
+import Feat.FeatureMe.Entity.SellerTermsAcceptance;
 import Feat.FeatureMe.Entity.User;
 import Feat.FeatureMe.Repository.PostsRepository;
 import Feat.FeatureMe.Service.LicenseTier.SaleFile;
@@ -63,11 +65,13 @@ public class SellingService {
     private final AudioProcessor audio;
     private final NotificationService notificationService;
     private final String frontendUrl;
+    private final boolean termsCheckbox;
 
     public SellingService(MongoTemplate mongoTemplate, PostsRepository postsRepository, StripeConnectGateway stripe,
             SalePricing pricing, PostPurchaseService purchases, S3Service s3Service, AudioProcessor audio,
             NotificationService notificationService,
-            @Value("${app.frontend-url:https://featureme.co}") String frontendUrl) {
+            @Value("${app.frontend-url:https://featureme.co}") String frontendUrl,
+            @Value("${payments.terms-checkbox:false}") boolean termsCheckbox) {
         this.mongoTemplate = mongoTemplate;
         this.postsRepository = postsRepository;
         this.stripe = stripe;
@@ -77,13 +81,14 @@ public class SellingService {
         this.audio = audio;
         this.notificationService = notificationService;
         this.frontendUrl = frontendUrl.replaceAll("/+$", "");
+        this.termsCheckbox = termsCheckbox;
     }
 
     // ---- Creators: payouts -------------------------------------------------
 
     public record SellerStatus(boolean connected, boolean ready, boolean detailsSubmitted, boolean payoutsEnabled,
             long sales, long earnedCents, int platformFeePercent, long minPriceCents, long maxPriceCents,
-            long payoutDelayDays) { }
+            long payoutDelayDays, boolean termsAccepted, String termsVersion) { }
 
     /** The creator's payout setup, refreshed from Stripe until it's ready */
     public SellerStatus sellerStatus(User user) {
@@ -108,7 +113,29 @@ public class SellingService {
         PostPurchaseService.SalesSummary sales = purchases.salesOf(user.getId());
         return new SellerStatus(account != null, ready, details, payouts, sales.sales(), sales.earnedCents(),
             pricing.platformFeePercent(), pricing.minPriceCents(), pricing.maxPriceCents(),
-            StripeConnectGateway.PAYOUT_DELAY_DAYS);
+            StripeConnectGateway.PAYOUT_DELAY_DAYS, hasAcceptedTerms(user), SaleTerms.SELLER_VERSION);
+    }
+
+    private boolean hasAcceptedTerms(User user) {
+        return mongoTemplate.exists(new Query(Criteria.where("userId").is(user.getId())
+            .and("version").is(SaleTerms.SELLER_VERSION)), SellerTermsAcceptance.class);
+    }
+
+    /** The creator agreeing to the seller terms. The first time for each version is what's kept. */
+    public void acceptSellerTerms(String version, User user) {
+        // An old page shows old terms, which isn't agreeing to the current ones
+        if (!SaleTerms.SELLER_VERSION.equals(version)) {
+            throw new SaleException(HttpStatus.CONFLICT,
+                "The seller terms have been updated. Refresh the page and read them again.");
+        }
+        try {
+            mongoTemplate.upsert(
+                new Query(Criteria.where("userId").is(user.getId()).and("version").is(version)),
+                new Update().setOnInsert("userName", user.getUserName()).setOnInsert("acceptedAt", Instant.now()),
+                SellerTermsAcceptance.class);
+        } catch (DuplicateKeyException e) {
+            // Two clicks at once: the other one recorded it
+        }
     }
 
     /** Stripe's sign-up page for this creator (creating their account the first time) */
@@ -341,6 +368,9 @@ public class SellingService {
         if (!seller.isSellerReady() && !sellerStatus(seller).ready()) {
             throw new SaleException(HttpStatus.CONFLICT, "Finish setting up payouts with Stripe before selling posts.");
         }
+        if (!hasAcceptedTerms(seller)) {
+            throw new SaleException(HttpStatus.CONFLICT, "Agree to the seller terms before selling posts.");
+        }
     }
 
     private String uploadPrivate(Path file, String ext) {
@@ -415,7 +445,7 @@ public class SellingService {
             long sellerCents, List<String> files, List<String> terms) { }
 
     public record ListingView(String saleStatus, int salesCount, String previewMode, boolean exclusiveOnHold,
-            List<TierOffer> tiers, List<String> commonTerms, String currency) { }
+            List<TierOffer> tiers, String currency) { }
 
     /** The licences on sale and what each costs (public; buyer may be null) */
     public ListingView listing(String postId, User viewer) {
@@ -425,6 +455,7 @@ public class SellingService {
             throw new SaleException(HttpStatus.CONFLICT, "This post isn't for sale.");
         }
         SaleListing listing = post.getSale();
+        String producer = post.getAuthor() == null ? null : post.getAuthor().getUserName();
         List<TierOffer> tiers = new ArrayList<>();
         if (post.isForSale()) {
             for (LicenseTier tier : LicenseTier.values()) {
@@ -433,12 +464,11 @@ public class SellingService {
                 SalePricing.Quote q = pricing.quote(cents);
                 tiers.add(new TierOffer(tier.name(), tier.displayName(), q.priceCents(), q.serviceFeeCents(),
                     q.totalCents(), q.sellerCents(), filesFor(tier, listing).stream().map(Enum::name).toList(),
-                    tier.terms()));
+                    tier.text(producer).getTerms())); // all of them, as they'll be on the licence
             }
         }
         boolean onHold = listing.exclusiveHeldByOther(viewer == null ? null : viewer.getId(), Instant.now());
-        return new ListingView(status, post.getSalesCount(), listing.getPreviewMode(), onHold, tiers,
-            LicenseTier.COMMON_TERMS, "usd");
+        return new ListingView(status, post.getSalesCount(), listing.getPreviewMode(), onHold, tiers, "usd");
     }
 
     /** The files a tier delivers for this listing (exclusive gets whatever was uploaded) */
@@ -517,13 +547,20 @@ public class SellingService {
         metadata.put("platformCutCents", Long.toString(quote.platformCutCents()));
         metadata.put("sellerCents", Long.toString(quote.sellerCents()));
         metadata.put("currency", quote.currency());
+        String termsMessage = null;
+        if (termsCheckbox) {
+            metadata.put("termsVersion", SaleTerms.BUYER_VERSION);
+            termsMessage = "I agree to the " + tier.displayName() + " terms shown on the post and the [buyer terms and "
+                + "refund policy](" + frontendUrl + "/buyer-terms).";
+        }
 
         String postUrl = frontendUrl + "/post/" + post.getId();
         StripeConnectGateway.Checkout checkout;
         try {
             checkout = stripe.createPostCheckout(quote, seller.getStripeConnectAccountId(),
                 truncate(post.getTitle(), 200), tier.displayName(), seller.getUserName(), buyer.getEmail(), metadata,
-                postUrl + "?purchase=success&tier=" + tier.name(), postUrl + "?purchase=canceled&tier=" + tier.name());
+                postUrl + "?purchase=success&tier=" + tier.name(), postUrl + "?purchase=canceled&tier=" + tier.name(),
+                termsMessage);
         } catch (StripeException e) {
             if (tier.exclusive()) clearHold(postId, buyer.getId());
             System.err.println("Stripe: checkout failed for post " + postId + ": " + e.getMessage());
@@ -599,8 +636,9 @@ public class SellingService {
      * this buyer is refunded in full.
      */
     public boolean recordSale(String sessionId, String paymentIntentId, Map<String, String> metadata,
-            String buyerName) {
-        boolean recorded = purchases.recordPaid(sessionId, paymentIntentId, metadata, buyerName, Instant.now());
+            String buyerName, boolean termsAccepted) {
+        boolean recorded = purchases.recordPaid(sessionId, paymentIntentId, metadata, buyerName, termsAccepted,
+            Instant.now());
         if (!recorded || LicenseTier.parse(metadata.get("tier")) != LicenseTier.EXCLUSIVE) {
             return recorded;
         }

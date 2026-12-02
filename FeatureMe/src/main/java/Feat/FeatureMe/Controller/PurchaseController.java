@@ -83,6 +83,15 @@ public class PurchaseController {
         return selling.sellerStatus(currentUser());
     }
 
+    public record TermsRequest(String version) { }
+
+    /** Agreeing to the seller terms (the version the page showed) */
+    @PostMapping("/seller/terms")
+    public Map<String, Boolean> acceptTerms(@RequestBody TermsRequest body) {
+        selling.acceptSellerTerms(body == null ? null : body.version(), currentUser());
+        return Map.of("accepted", true);
+    }
+
     @PostMapping("/seller/onboard")
     public Map<String, String> onboard() {
         return Map.of("url", selling.onboardingLink(currentUser()));

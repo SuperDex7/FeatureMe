@@ -22,6 +22,8 @@ const COLUMNS = [
     links: [
       { href: "/subscription", label: "FeatureMe Plus" },
       { href: "/privacy-policy", label: "Privacy policy" },
+      { href: "/seller-terms", label: "Seller terms" },
+      { href: "/buyer-terms", label: "Buyer terms and refunds" },
     ],
   },
 ];

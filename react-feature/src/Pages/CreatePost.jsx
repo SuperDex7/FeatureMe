@@ -4,6 +4,7 @@ import Footer from "../Components/Footer";
 import Icon from "../Components/ui/Icon";
 import PlusBadge from "../Components/ui/PlusBadge";
 import UserPicker from "../Components/ui/UserPicker";
+import SellerTerms from "../Components/SellerTerms";
 import api, { getCurrentUser } from "../services/AuthService";
 import { formatCents, getSellerStatus } from "../services/SalesService";
 import { POST_TYPES, MUSIC_GENRES } from "../constants/genres";
@@ -171,6 +172,7 @@ function CreatePost() {
   if (!title.trim()) missing.push("Give it a title");
   if (tags.length === 0) missing.push("Pick at least one tag");
   if (selling && !seller?.ready) missing.push("Set up payouts to sell");
+  else if (selling && !seller.termsAccepted) missing.push("Agree to the seller terms");
   else if (selling && activeTiers.length === 0) missing.push("Pick a licence to sell");
   else if (selling && activeTiers.some((t) => !t.valid)) missing.push("Fix the licence prices");
   else if (selling && stemsNeeded && !stems) missing.push("Add the stems ZIP");
@@ -186,6 +188,7 @@ function CreatePost() {
     if (tags.length === 0) nextErrors.tags = "Pick at least one tag so people can find it.";
     if (selling) {
       if (!seller?.ready) nextErrors.sale = "Set up payouts before selling, or choose another download option.";
+      else if (!seller.termsAccepted) nextErrors.sale = "Agree to the seller terms before selling.";
       else if (activeTiers.length === 0) nextErrors.sale = "Pick at least one licence to sell.";
       else if (activeTiers.some((t) => !t.valid)) nextErrors.sale = `Licence prices must be between ${formatCents(minPrice * 100)} and ${formatCents(maxPrice * 100)}.`;
       else if (stemsNeeded && !stems) nextErrors.sale = "Add the stems ZIP for the Stems lease, or untick it.";
@@ -437,6 +440,10 @@ function CreatePost() {
                       <button type="button" className="fm-link-btn" onClick={() => getSellerStatus().then(setSeller).catch(() => {})}>check again</button>.
                     </span>
                   </div>
+                )}
+
+                {selling && seller?.ready && !seller.termsAccepted && (
+                  <SellerTerms onAccepted={() => { setSeller((s) => ({ ...s, termsAccepted: true })); clearError("sale"); }} />
                 )}
 
                 {selling && seller?.ready && (

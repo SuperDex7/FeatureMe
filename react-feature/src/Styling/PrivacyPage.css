@@ -1,4 +1,4 @@
-/* Privacy policy (Pages/PrivacyPage.jsx): long-form reading layout. Values from tokens.css. */
+/* Privacy policy, seller terms and buyer terms pages: long-form reading layout. Values from tokens.css. */
 
 .fm-legal {
   max-width: 760px;
@@ -25,6 +25,10 @@
   border-bottom: 1px solid var(--fm-border);
   color: var(--fm-muted);
   font-size: var(--fm-text-md);
+}
+
+.fm-legal section {
+  scroll-margin-top: calc(var(--fm-header-height) + var(--fm-space-4));
 }
 
 .fm-legal section + section {

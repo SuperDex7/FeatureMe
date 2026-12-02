@@ -43,14 +43,14 @@ public class PostPurchaseService {
 
     /**
      * Records a paid checkout and counts the sale on the post. Everything
-     * except the Stripe ids and the buyer's name comes from the metadata the
+     * except the Stripe ids, the buyer's name and their tick comes from the metadata the
      * server put on the session when it was created, so nothing here is taken
      * from the buyer.
      *
      * @return true if this call recorded it, false if it was already recorded
      */
     public boolean recordPaid(String checkoutSessionId, String paymentIntentId, Map<String, String> metadata,
-            String buyerName, Instant now) {
+            String buyerName, boolean termsAccepted, Instant now) {
         Query query = new Query(Criteria.where("checkoutSessionId").is(checkoutSessionId));
         LicenseTier licensed = LicenseTier.parse(metadata.get("tier"));
         Update update = new Update()
@@ -70,6 +70,7 @@ public class PostPurchaseService {
             .setOnInsert("buyerId", metadata.get("buyerId"))
             .setOnInsert("buyerUserName", metadata.get("buyerUserName"))
             .setOnInsert("buyerName", buyerName)
+            .setOnInsert("acceptedTermsVersion", termsAccepted ? metadata.get("termsVersion") : null)
             .setOnInsert("sellerId", metadata.get("sellerId"))
             .setOnInsert("sellerUserName", metadata.get("sellerUserName"))
             .setOnInsert("sellerAccountId", metadata.get("sellerAccountId"))

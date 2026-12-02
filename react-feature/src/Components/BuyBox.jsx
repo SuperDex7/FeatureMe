@@ -179,7 +179,6 @@ function BuyBox({ post, currentUser, isOwner }) {
                   {openTerms === t.tier && (
                     <ul className="fm-buy__terms">
                       {t.terms.map((term) => <li key={term}>{term}</li>)}
-                      {listing.commonTerms.map((term) => <li key={term}>{term.replace("<producer>", post.author?.userName || "the producer")}</li>)}
                     </ul>
                   )}
                 </div>
@@ -200,6 +199,9 @@ function BuyBox({ post, currentUser, isOwner }) {
                   ? "You'll be the only buyer from now on. Leases sold before stay valid."
                   : "Non-exclusive: other artists can license this too."}
                 {" "}Includes a {formatCents(choice.serviceFeeCents)} service fee for card processing. Secure checkout by Stripe.
+              </p>
+              <p className="fm-buy__note">
+                By buying, you agree to the {choice.name} terms and the <a href="/buyer-terms" target="_blank" rel="noopener">buyer terms and refund policy</a>.
               </p>
             </div>
           )}

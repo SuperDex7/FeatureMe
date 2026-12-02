@@ -45,6 +45,8 @@ public class PostPurchase {
     private String buyerUserName;
     /** The name the buyer paid with, for the licence */
     private String buyerName;
+    /** Version of the buyer terms ticked at checkout (null if the checkbox was off) */
+    private String acceptedTermsVersion;
     private String sellerId;
     private String sellerUserName;
     private String sellerAccountId;
@@ -66,6 +68,8 @@ public class PostPurchase {
     public void setCheckoutSessionId(String checkoutSessionId) { this.checkoutSessionId = checkoutSessionId; }
     public String getPaymentIntentId() { return paymentIntentId; }
     public void setPaymentIntentId(String paymentIntentId) { this.paymentIntentId = paymentIntentId; }
+    public String getAcceptedTermsVersion() { return acceptedTermsVersion; }
+    public void setAcceptedTermsVersion(String acceptedTermsVersion) { this.acceptedTermsVersion = acceptedTermsVersion; }
     public String getPostId() { return postId; }
     public void setPostId(String postId) { this.postId = postId; }
     public String getPostTitle() { return postTitle; }

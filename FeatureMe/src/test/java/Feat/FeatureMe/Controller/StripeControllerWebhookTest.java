@@ -2,6 +2,7 @@ package Feat.FeatureMe.Controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -212,9 +213,18 @@ class StripeControllerWebhookTest {
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<java.util.Map<String, String>> meta = ArgumentCaptor.forClass(java.util.Map.class);
-        verify(sellingService).recordSale(eq("cs_9"), eq("pi_9"), meta.capture(), eq("Jane Doe"));
+        verify(sellingService).recordSale(eq("cs_9"), eq("pi_9"), meta.capture(), eq("Jane Doe"), eq(false));
         assertThat(meta.getValue()).containsEntry("postId", "p1").containsEntry("buyerId", "b1");
         verify(subscriptionAccess, never()).apply(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("ticking the terms at checkout is passed on with the purchase")
+    void postPurchaseTermsAccepted() throws Exception {
+        String payload = event(Stripe.API_VERSION, "checkout.session.completed", PURCHASE_SESSION.formatted("paid")
+            .replace("\"metadata\"", "\"consent\":{\"terms_of_service\":\"accepted\"},\"metadata\""));
+        send(payload, signature(payload)).andExpect(status().isOk());
+        verify(sellingService).recordSale(eq("cs_9"), eq("pi_9"), any(), eq("Jane Doe"), eq(true));
     }
 
     @Test
@@ -222,11 +232,11 @@ class StripeControllerWebhookTest {
     void postPurchaseAsync() throws Exception {
         String pending = event(Stripe.API_VERSION, "checkout.session.completed", PURCHASE_SESSION.formatted("unpaid"));
         send(pending, signature(pending)).andExpect(status().isOk());
-        verify(sellingService, never()).recordSale(any(), any(), any(), any());
+        verify(sellingService, never()).recordSale(any(), any(), any(), any(), anyBoolean());
 
         String paid = event(Stripe.API_VERSION, "checkout.session.async_payment_succeeded", PURCHASE_SESSION.formatted("paid"));
         send(paid, signature(paid)).andExpect(status().isOk());
-        verify(sellingService).recordSale(eq("cs_9"), eq("pi_9"), any(), any());
+        verify(sellingService).recordSale(eq("cs_9"), eq("pi_9"), any(), any(), anyBoolean());
     }
 
     @Test
@@ -235,7 +245,7 @@ class StripeControllerWebhookTest {
         String payload = event(Stripe.API_VERSION, "checkout.session.expired", PURCHASE_SESSION.formatted("unpaid"));
         send(payload, signature(payload)).andExpect(status().isOk());
         verify(sellingService).checkoutExpired(eq("cs_9"), any());
-        verify(sellingService, never()).recordSale(any(), any(), any(), any());
+        verify(sellingService, never()).recordSale(any(), any(), any(), any(), anyBoolean());
     }
 
     @Test
