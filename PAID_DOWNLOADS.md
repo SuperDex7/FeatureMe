@@ -18,7 +18,7 @@ Google Pay), since the service fee is sized for card fees. Creators change
 prices or take a post off sale on the Selling page. Each purchase comes with a licence PDF
 (standard template in `LicenseTier.java` and `LicensePdf.java`; have a lawyer
 read it before launch). Buyers pay FeatureMe, and an hourly
-job sends creators their part 7 days later (`SellingService.PAYOUT_HOLD_DAYS`),
+job sends creators their part 7 days later (`payments.payout-hold-days`),
 so a refund before then has nothing to take back. Disputed sales aren't paid
 until the dispute is won.
 
@@ -116,6 +116,7 @@ All optional (defaults shown), in `application.properties` or the environment:
 | `payments.min-price-cents` | 300 | $3.00 |
 | `payments.max-price-cents` | 500000 | $5,000.00 (per licence) |
 | `payments.card-fee-percent` / `payments.card-fee-fixed-cents` | 4.4 / 30 | What the service fee is sized to cover |
+| `payments.payout-hold-days` (`PAYOUT_HOLD_DAYS`) | 7 | Days before creators are paid. The terms promise 7; use 0 only to test in the sandbox |
 | `payments.terms-checkbox` | false | Stripe's "I agree" tick box; see Terms |
 | `STRIPE_CONNECT_WEBHOOK_SECRET` | empty | See step 2 |
 | `FRONTEND_URL` | `https://featureme.co` | Where Stripe sends people back to |

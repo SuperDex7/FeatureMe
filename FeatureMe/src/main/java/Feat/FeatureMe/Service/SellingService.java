@@ -71,12 +71,16 @@ public class SellingService {
     private final NotificationService notificationService;
     private final String frontendUrl;
     private final boolean termsCheckbox;
+    /** Everyone's paid this many days after a sale, so a refund for a scam or a bad file usually comes first */
+    private final int payoutHoldDays;
 
     public SellingService(MongoTemplate mongoTemplate, PostsRepository postsRepository, StripeConnectGateway stripe,
             SalePricing pricing, PostPurchaseService purchases, S3Service s3Service, AudioProcessor audio,
             NotificationService notificationService,
             @Value("${app.frontend-url:https://featureme.co}") String frontendUrl,
-            @Value("${payments.terms-checkbox:false}") boolean termsCheckbox) {
+            @Value("${payments.terms-checkbox:false}") boolean termsCheckbox,
+            @Value("${payments.payout-hold-days:7}") int payoutHoldDays) {
+        if (payoutHoldDays < 0) throw new IllegalArgumentException("payments.payout-hold-days can't be negative");
         this.mongoTemplate = mongoTemplate;
         this.postsRepository = postsRepository;
         this.stripe = stripe;
@@ -87,6 +91,7 @@ public class SellingService {
         this.notificationService = notificationService;
         this.frontendUrl = frontendUrl.replaceAll("/+$", "");
         this.termsCheckbox = termsCheckbox;
+        this.payoutHoldDays = payoutHoldDays;
     }
 
     // ---- Creators: payouts -------------------------------------------------
@@ -118,7 +123,7 @@ public class SellingService {
         PostPurchaseService.SalesSummary sales = purchases.salesOf(user.getId());
         return new SellerStatus(account != null, ready, details, payouts, sales.sales(), sales.earnedCents(),
             pricing.platformFeePercent(), pricing.minPriceCents(), pricing.maxPriceCents(),
-            PAYOUT_HOLD_DAYS, hasAcceptedTerms(user), SaleTerms.SELLER_VERSION);
+            payoutHoldDays, hasAcceptedTerms(user), SaleTerms.SELLER_VERSION);
     }
 
     private boolean hasAcceptedTerms(User user) {
@@ -850,12 +855,9 @@ public class SellingService {
         }
     }
 
-    /** Everyone's paid this many days after a sale, so a refund for a scam or a bad file usually comes first */
-    public static final long PAYOUT_HOLD_DAYS = 7;
-
     /** Pays everyone whose hold is over, and retries anything that couldn't be paid or taken back before */
     public void payDueShares(Instant now) {
-        for (PostPurchase due : purchases.sharesDue(now.minus(Duration.ofDays(PAYOUT_HOLD_DAYS)))) {
+        for (PostPurchase due : purchases.sharesDue(now.minus(Duration.ofDays(payoutHoldDays)))) {
             try {
                 payShares(due);
             } catch (RuntimeException e) {

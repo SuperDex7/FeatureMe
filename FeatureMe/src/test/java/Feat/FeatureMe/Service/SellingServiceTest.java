@@ -75,7 +75,7 @@ class SellingServiceTest {
         notifications = mock(NotificationService.class);
         SalePricing pricing = new SalePricing(15, 300, 500000, new BigDecimal("4.4"), 30);
         selling = new SellingService(mongo, postsRepository, stripe, pricing, purchases, s3, audio, notifications,
-            "https://featureme.test/", false);
+            "https://featureme.test/", false, 7);
 
         seller = user("s1", "seller");
         seller.setStripeConnectAccountId("acct_1");
@@ -586,7 +586,7 @@ class SellingServiceTest {
     void termsCheckbox() throws StripeException {
         selling = new SellingService(mongo, postsRepository, stripe,
             new SalePricing(15, 300, 500000, new BigDecimal("4.4"), 30), purchases, s3, audio, notifications,
-            "https://featureme.test/", true);
+            "https://featureme.test/", true, 7);
         selling.checkout("p1", "BASIC", buyer);
         ArgumentCaptor<Map<String, String>> metadata = ArgumentCaptor.forClass(Map.class);
         ArgumentCaptor<String> message = ArgumentCaptor.forClass(String.class);
@@ -838,6 +838,17 @@ class SellingServiceTest {
         Instant now = PAID_AT.plusSeconds(1);
         selling.payDueShares(now);
         verify(purchases).sharesDue(now.minus(java.time.Duration.ofDays(7)));
+    }
+
+    @Test
+    @DisplayName("the hold can be set to 0 for testing, but not below")
+    void holdSetting() {
+        SalePricing pricing = new SalePricing(15, 300, 500000, new BigDecimal("4.4"), 30);
+        new SellingService(mongo, postsRepository, stripe, pricing, purchases, s3, audio, notifications,
+            "https://featureme.test/", false, 0).payDueShares(PAID_AT);
+        verify(purchases).sharesDue(PAID_AT);
+        assertThatThrownBy(() -> new SellingService(mongo, postsRepository, stripe, pricing, purchases, s3, audio,
+            notifications, "https://featureme.test/", false, -1)).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

@@ -21,7 +21,7 @@ import Feat.FeatureMe.Entity.User;
 /**
  * "Not as described" reports from buyers. Stored for review and, if
  * app.reports-email is set, emailed there. Creators are paid a week
- * after the sale (SellingService.PAYOUT_HOLD_DAYS), so a refund before then
+ * after the sale (payments.payout-hold-days), so a refund before then
  * has nothing to take back.
  */
 @Service
