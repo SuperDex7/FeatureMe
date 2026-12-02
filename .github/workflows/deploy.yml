@@ -116,6 +116,7 @@ jobs:
               - AWS_S3BUCKET=${{ secrets.AWS_S3BUCKET }}
               - ALLOWED_ORIGINS=${{ secrets.ALLOWED_ORIGINS }}
               - FRONTEND_URL=${{ secrets.FRONTEND_URL }}
+              - REPORTS_EMAIL=${{ secrets.REPORTS_EMAIL }}
               - REDIS_HOST=${{ secrets.REDIS_HOST }}
               - REDIS_PORT=${{ secrets.REDIS_PORT }}
               - REDIS_PASSWORD=${{ secrets.REDIS_PASSWORD }}
