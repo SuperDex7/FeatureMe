@@ -49,15 +49,18 @@ public class UserService {
     private final S3Service s3Service;
     private final AtomicUpdates atomicUpdates;
     private final PostsService postsService;
+    private final AdminAccess adminAccess;
 
     public UserService(UserRepository userRepository, UserRelationService userRelationService, 
                       PostsRepository postsRepository, DemoRepository demoRepository,
                       PostLikeRepository postLikeRepository, PostCommentRepository postCommentRepository,
                       PostViewRepository postViewRepository, PostDownloadRepository postDownloadRepository,
                       UserRelationRepository userRelationRepository, ChatsRepository chatsRepository,
-                      PasswordEncoder passwordEncoder, S3Service s3Service, NotificationService notificationService, AtomicUpdates atomicUpdates, @org.springframework.context.annotation.Lazy PostsService postsService) {
+                      PasswordEncoder passwordEncoder, S3Service s3Service, NotificationService notificationService, AtomicUpdates atomicUpdates, @org.springframework.context.annotation.Lazy PostsService postsService,
+                      AdminAccess adminAccess) {
         this.atomicUpdates = atomicUpdates;
         this.postsService = postsService;
+        this.adminAccess = adminAccess;
         this.notificationService = notificationService;
         this.userRepository = userRepository;
         this.userRelationService = userRelationService;
@@ -203,7 +206,8 @@ public class UserService {
                 sortedComments,
                 sortedNotifications,
                 u.getFollowersCount(),
-                u.getFollowingCount()
+                u.getFollowingCount(),
+                false
             );
         })
         .toList();
@@ -261,7 +265,8 @@ public class UserService {
             sortedComments,
             sortedNotifications,
             user.getFollowersCount(),
-            user.getFollowingCount()
+            user.getFollowingCount(),
+            false
         );
     }
     public PagedModel<UserPostsDTO> getUserByName(String userName, int page, int size) {
@@ -456,8 +461,8 @@ public class UserService {
         return getAUser(userName, false);
     }
 
-    /** withLikes: also list their liked posts (only for /user/me) */
-    public UserDTO getAUser(String userName, boolean withLikes) {
+    /** forMe: the logged-in user asking about themselves (/user/me), so include their liked posts */
+    public UserDTO getAUser(String userName, boolean forMe) {
         User user = userRepository.findByUserName(userName)
         .orElseThrow(() -> new IllegalArgumentException("User not found"));
         
@@ -479,7 +484,7 @@ public class UserService {
         }
         
         // Read from post_likes, newest first (users no longer keep a copy)
-        List<String> sortedLikedPosts = withLikes ? likedPostIds(userName) : null;
+        List<String> sortedLikedPosts = forMe ? likedPostIds(userName) : null;
         
         // Sort comments by time in descending order (newest first)
         List<CommentedOnDTO> sortedComments = user.getComments();
@@ -507,7 +512,8 @@ public class UserService {
             sortedComments,
             sortedNotifications,
             user.getFollowersCount(),
-            user.getFollowingCount()
+            user.getFollowingCount(),
+            forMe && adminAccess.isAdmin(user)
         );
     }
 

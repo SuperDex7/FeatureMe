@@ -39,7 +39,7 @@ class UserDataIntegrityTest {
             mock(DemoRepository.class), mock(PostLikeRepository.class), mock(PostCommentRepository.class),
             mock(PostViewRepository.class), mock(PostDownloadRepository.class), mock(UserRelationRepository.class),
             mock(ChatsRepository.class), mock(PasswordEncoder.class), mock(S3Service.class), mock(NotificationService.class),
-            atomic, mock(PostsService.class));
+            atomic, mock(PostsService.class), new AdminAccess("u1"));
     }
 
     @Test
@@ -159,7 +159,7 @@ class UserDataIntegrityTest {
             mock(DemoRepository.class), mock(PostLikeRepository.class), mock(PostCommentRepository.class),
             mock(PostViewRepository.class), mock(PostDownloadRepository.class), mock(UserRelationRepository.class),
             mock(ChatsRepository.class), encoder, mock(S3Service.class), mock(NotificationService.class),
-            atomic, mock(PostsService.class));
+            atomic, mock(PostsService.class), new AdminAccess("u1"));
 
         assertThat(service.changePassword("u1", "old", "newpass")).isTrue();
         service.setPictures("u1", "pic.png", "banner.png");
@@ -182,7 +182,7 @@ class UserDataIntegrityTest {
             mock(DemoRepository.class), mock(PostLikeRepository.class), mock(PostCommentRepository.class),
             mock(PostViewRepository.class), mock(PostDownloadRepository.class), mock(UserRelationRepository.class),
             mock(ChatsRepository.class), mock(PasswordEncoder.class), mock(S3Service.class), mock(NotificationService.class),
-            atomic, posts);
+            atomic, posts, new AdminAccess("u1"));
 
         service.deleteUser("u1");
 
@@ -207,9 +207,12 @@ class UserDataIntegrityTest {
             mock(DemoRepository.class), likes, mock(PostCommentRepository.class),
             mock(PostViewRepository.class), mock(PostDownloadRepository.class), mock(UserRelationRepository.class),
             mock(ChatsRepository.class), mock(PasswordEncoder.class), mock(S3Service.class), mock(NotificationService.class),
-            atomic, mock(PostsService.class));
+            atomic, mock(PostsService.class), new AdminAccess("u1"));
 
         assertThat(service.getAUser("alice", true).likedPosts()).containsExactly("p2", "p1");
         assertThat(service.getAUser("alice").likedPosts()).isNull();
+        // u1 is in this test's ADMIN_USER_IDS: only /user/me says so
+        assertThat(service.getAUser("alice", true).admin()).isTrue();
+        assertThat(service.getAUser("alice").admin()).isFalse();
     }
 }

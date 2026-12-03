@@ -117,6 +117,7 @@ jobs:
               - ALLOWED_ORIGINS=${{ secrets.ALLOWED_ORIGINS }}
               - FRONTEND_URL=${{ secrets.FRONTEND_URL }}
               - REPORTS_EMAIL=${{ secrets.REPORTS_EMAIL }}
+              - ADMIN_USER_IDS=${{ secrets.ADMIN_USER_IDS }}
               - REDIS_HOST=${{ secrets.REDIS_HOST }}
               - REDIS_PORT=${{ secrets.REDIS_PORT }}
               - REDIS_PASSWORD=${{ secrets.REDIS_PASSWORD }}

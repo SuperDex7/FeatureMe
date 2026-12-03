@@ -16,6 +16,10 @@ import org.springframework.data.mongodb.core.mapping.Document;
 public class PurchaseReport {
 
     public static final String OPEN = "OPEN";
+    /** Acted on (e.g. refunded) */
+    public static final String RESOLVED = "RESOLVED";
+    /** Looked at; nothing wrong */
+    public static final String DISMISSED = "DISMISSED";
 
     @Id
     private String id;
@@ -29,6 +33,10 @@ public class PurchaseReport {
     private String details;
     private String status;
     private Instant createdAt;
+    // Set when an admin closes it
+    private String note;
+    private String closedBy;
+    private Instant closedAt;
 
     public String getId() { return id; }
     public void setId(String id) { this.id = id; }
@@ -52,4 +60,11 @@ public class PurchaseReport {
     public void setStatus(String status) { this.status = status; }
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
+
+    public String getNote() { return note; }
+    public void setNote(String note) { this.note = note; }
+    public String getClosedBy() { return closedBy; }
+    public void setClosedBy(String closedBy) { this.closedBy = closedBy; }
+    public Instant getClosedAt() { return closedAt; }
+    public void setClosedAt(Instant closedAt) { this.closedAt = closedAt; }
 }

@@ -1,0 +1,99 @@
+/* Admin page: builds on SalesPages.css */
+
+.fm-admin__section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fm-space-3);
+}
+
+.fm-admin__reports {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.fm-admin__report {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fm-space-2);
+  padding: var(--fm-space-4) 0;
+  border-top: 1px solid var(--fm-border);
+}
+
+.fm-admin__report:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.fm-admin__report-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--fm-space-3);
+}
+
+.fm-admin__reason {
+  margin: 0;
+}
+
+.fm-admin__details,
+.fm-admin__note {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.fm-admin__details {
+  margin: 0;
+  padding: var(--fm-space-3);
+  border-left: 3px solid var(--fm-border);
+  color: var(--fm-muted);
+}
+
+.fm-admin__close {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fm-space-2);
+}
+
+.fm-admin__subhead {
+  margin: var(--fm-space-4) 0 0;
+  font-size: var(--fm-text-base);
+}
+
+.fm-admin__stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: var(--fm-space-4);
+}
+
+.fm-admin__stats div {
+  display: flex;
+  flex-direction: column;
+}
+
+.fm-admin__stats strong {
+  font-family: var(--fm-font-display);
+  font-size: var(--fm-text-xl);
+}
+
+.fm-admin__stats span {
+  color: var(--fm-muted);
+  font-size: var(--fm-text-sm);
+}
+
+/* Admins need the whole title, not an ellipsis */
+.fm-admin .fm-sales__item-title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  /* Text gets its own line; amount and button sit underneath */
+  .fm-admin .fm-sales__item .fm-sales__item-meta {
+    flex: 1 1 100%;
+  }
+}

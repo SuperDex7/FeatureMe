@@ -29,6 +29,7 @@ import PrivacyPage from './Pages/PrivacyPage.jsx'
 import TermsPage from './Pages/TermsPage.jsx'
 import SellerTermsPage from './Pages/SellerTermsPage.jsx'
 import BuyerTermsPage from './Pages/BuyerTermsPage.jsx'
+import AdminPage from './Pages/AdminPage.jsx'
 
 const router = createBrowserRouter([
   {
@@ -55,6 +56,7 @@ const router = createBrowserRouter([
       {path: 'selling', element: <ProtectedRoute><SellingPage /></ProtectedRoute>},
       {path: 'purchases', element: <ProtectedRoute><PurchasesPage /></ProtectedRoute>},
       {path: 'user-search', element: <ProtectedRoute><UserSearch /></ProtectedRoute>},
+      {path: 'admin', element: <ProtectedRoute><AdminPage /></ProtectedRoute>},
       {path: '*', element: <h1>404</h1>}
     ],
   },

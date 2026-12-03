@@ -1,6 +1,7 @@
 package Feat.FeatureMe.Service;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 
 import org.springframework.stereotype.Component;
@@ -143,6 +144,11 @@ public class StripeConnectGateway {
     }
 
     /** Ends an unpaid checkout early (a buyer backing out of an exclusive frees it for others) */
+    /** The 100 newest disputes on the platform account (the admin page shows the open ones) */
+    public List<com.stripe.model.Dispute> recentDisputes() throws StripeException {
+        return com.stripe.model.Dispute.list(com.stripe.param.DisputeListParams.builder().setLimit(100L).build()).getData();
+    }
+
     public void expireCheckout(String sessionId) throws StripeException {
         Session session = Session.retrieve(sessionId);
         if ("open".equals(session.getStatus())) {

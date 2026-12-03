@@ -1,13 +1,8 @@
 import { useId, useState } from "react";
 import { reportPurchase, saleError } from "../services/SalesService";
+import { REPORT_REASONS } from "../constants/reportReasons";
 import "../Styling/SalesPages.css";
 
-const REPORT_REASONS = [
-  { value: "WRONG_FILE", label: "Wrong, empty or broken file" },
-  { value: "BAD_QUALITY", label: "Not the quality advertised" },
-  { value: "NOT_THEIR_BEAT", label: "I don't think it's their beat" },
-  { value: "OTHER", label: "Something else" },
-];
 
 // "Not what was advertised?" on something you bought
 function ReportPurchase({ postId }) {
