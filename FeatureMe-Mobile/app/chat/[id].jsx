@@ -6,7 +6,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Screen } from '../../components/Chrome';
-import { Button, Icon, IconButton, Loading, Notice, ScreenHeader } from '../../components/ui/kit';
+import { Avatar, Button, Icon, IconButton, Loading, Notice, ScreenHeader, realImage } from '../../components/ui/kit';
 import { confirmBlock, doUnblock, showActions, showReport } from '../../components/Sheets';
 import { colors, space, type, fonts } from '../../theme';
 import { useAudio } from '../../contexts/AudioContext';
@@ -17,6 +17,7 @@ import {
 import { isConnected, onConnectionChange } from '../../services/live';
 import { timedOutUntil, useBlocked, useSession } from '../../services/session';
 import { clock, dayLabel, fileSize } from '../../utils/format';
+import useProfilePics from '../../utils/useProfilePics';
 
 const PAGE = 20;
 const keyOf = (m) => m.id || `${m.sender}-${m.time}-${m.message}`;
@@ -87,16 +88,20 @@ export default function Chat() {
   const other = oneToOne ? others[0] : null;
   const youBlocked = oneToOne && blocked.has(other);
   const title = chat ? chatTitle(chat, me?.userName) : 'Conversation';
+  const pics = useProfilePics(others);
+  // 1:1 chats show the other person; groups show the chat photo, or the first letter of the name
+  const headerPic = oneToOne ? (pics[other] || (realImage(chat?.chatPhoto) ? chat.chatPhoto : null)) : chat?.chatPhoto;
+  const openOther = () => router.push(`/profile/${encodeURIComponent(other)}`);
 
   const menu = () => {
     const actions = [];
     if (oneToOne) {
-      actions.push({ label: `View @${other}'s profile`, icon: 'user', onPress: () => router.push(`/profile/${encodeURIComponent(other)}`) });
+      actions.push({ label: `View @${other}'s profile`, avatar: { uri: pics[other], name: other }, onPress: openOther });
       actions.push(youBlocked
         ? { label: `Unblock @${other}`, icon: 'slash', onPress: () => doUnblock(other) }
         : { label: `Block @${other}`, icon: 'slash', danger: true, onPress: () => confirmBlock(other) });
     } else {
-      others.forEach((u) => actions.push({ label: `@${u}`, icon: 'user', onPress: () => router.push(`/profile/${encodeURIComponent(u)}`) }));
+      others.forEach((u) => actions.push({ label: `@${u}`, avatar: { uri: pics[u], name: u }, onPress: () => router.push(`/profile/${encodeURIComponent(u)}`) }));
     }
     actions.push({
       label: 'Leave conversation',
@@ -126,6 +131,9 @@ export default function Chat() {
     <Screen player={false}>
       <ScreenHeader
         title={title}
+        avatar={chat ? <Avatar uri={headerPic} name={oneToOne ? other : title} size={36} /> : null}
+        onTitlePress={chat ? (oneToOne ? openOther : menu) : undefined}
+        titleLabel={oneToOne ? `${title}. View profile` : `${title}. See people`}
         subtitle={youBlocked ? 'Blocked' : oneToOne ? undefined : `${(chat?.users || []).length || ''} people`.trim()}
         right={<IconButton icon="more-horizontal" label="Conversation options" plain onPress={menu} />}
       />

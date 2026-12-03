@@ -26,7 +26,9 @@ export function dayLabel(value) {
   yesterday.setDate(today.getDate() - 1);
   if (date.toDateString() === today.toDateString()) return 'Today';
   if (date.toDateString() === yesterday.toDateString()) return 'Yesterday';
-  return date.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
+  // Older than this year: add the year, so Dec 14 last year doesn't look like it came after Nov 11
+  const year = date.getFullYear() === today.getFullYear() ? undefined : 'numeric';
+  return date.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric', year });
 }
 
 export function listTime(value) {

@@ -2,13 +2,14 @@ import React from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Avatar, Button, EmptyState, IconButton, Loading } from '../../components/ui/kit';
+import { Avatar, Button, EmptyState, IconButton, Loading, realImage } from '../../components/ui/kit';
 import { TimeoutNotice } from '../../components/Chrome';
 import { colors, space, type } from '../../theme';
 import { chatIdOf, chatTitle, getChats, previewText, rememberChats } from '../../services/chats';
 import { useBlocked, useSession } from '../../services/session';
 import { listTime } from '../../utils/format';
 import usePaged from '../../utils/usePaged';
+import useProfilePics from '../../utils/useProfilePics';
 import useRefreshOnFocus from '../../utils/useRefreshOnFocus';
 
 export default function Messages() {
@@ -23,6 +24,13 @@ export default function Messages() {
   // Coming back from a chat: show its newest message
   useRefreshOnFocus(list.refresh);
 
+  // 1:1 chats show the other person's picture
+  const otherOf = (chat) => {
+    const others = (chat.users || []).filter((u) => u !== me?.userName);
+    return others.length === 1 ? others[0] : null;
+  };
+  const pics = useProfilePics(list.items.map(otherOf));
+
   const renderChat = ({ item }) => {
     const others = (item.users || []).filter((u) => u !== me?.userName);
     const oneToOne = others.length === 1;
@@ -36,7 +44,7 @@ export default function Messages() {
         accessibilityLabel={`${title}. ${preview}. ${listTime(item.time)}`}
         style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surface }]}
       >
-        <Avatar uri={item.chatPhoto} name={oneToOne ? others[0] : title} size={50} />
+        <Avatar uri={oneToOne ? (pics[others[0]] || (realImage(item.chatPhoto) ? item.chatPhoto : null)) : item.chatPhoto} name={oneToOne ? others[0] : title} size={50} />
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <Text style={[type.bodyStrong, { flex: 1 }]} numberOfLines={1}>{title}</Text>

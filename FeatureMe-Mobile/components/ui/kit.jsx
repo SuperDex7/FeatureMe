@@ -218,14 +218,26 @@ export function Segmented({ options, value, onChange, style }) {
 }
 
 /** A top bar for pushed screens: back button, title, optional right-hand content */
-export function ScreenHeader({ title, onBack, right, subtitle, border = true }) {
-  return (
-    <View style={[styles.header, border && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }]}>
-      <IconButton icon="chevron-left" label="Back" plain iconSize={26} onPress={onBack || (() => (router.canGoBack() ? router.back() : router.replace('/feed')))} />
+export function ScreenHeader({ title, onBack, right, subtitle, border = true, avatar, onTitlePress, titleLabel }) {
+  const titleBlock = (
+    <>
+      {avatar}
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={[type.heading, { fontSize: 17, fontFamily: fonts.w400 }]} numberOfLines={1} accessibilityRole="header">{title}</Text>
         {subtitle ? <Text style={type.tiny} numberOfLines={1}>{subtitle}</Text> : null}
       </View>
+    </>
+  );
+  return (
+    <View style={[styles.header, border && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }]}>
+      <IconButton icon="chevron-left" label="Back" plain iconSize={26} onPress={onBack || (() => (router.canGoBack() ? router.back() : router.replace('/feed')))} />
+      {onTitlePress ? (
+        <Pressable onPress={onTitlePress} accessibilityRole="button" accessibilityLabel={titleLabel || title} style={({ pressed }) => [{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10 }, pressed && { opacity: 0.7 }]}>
+          {titleBlock}
+        </Pressable>
+      ) : (
+        <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10 }}>{titleBlock}</View>
+      )}
       {right || <View style={{ width: touch }} />}
     </View>
   );

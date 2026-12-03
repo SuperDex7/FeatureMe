@@ -3,7 +3,7 @@
 import React, { useState, useSyncExternalStore } from 'react';
 import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Button, Field, Icon, Notice } from './ui/kit';
+import { Avatar, Button, Field, Icon, Notice } from './ui/kit';
 import { colors, radius, space, type, fonts } from '../theme';
 import { REPORT_REASONS, sendReport } from '../services/content';
 import { blockUser, unblockUser } from '../services/session';
@@ -17,7 +17,7 @@ const set = (next) => {
 };
 const close = () => set(null);
 
-/** actions: [{ label, icon, danger, onPress }] */
+/** actions: [{ label, icon, avatar: { uri, name }, danger, onPress }] */
 export function showActions({ title, actions }) {
   set({ kind: 'actions', title, actions });
 }
@@ -100,7 +100,8 @@ function ActionsSheet({ title, actions }) {
               }}
               style={({ pressed }) => [styles.action, (i > 0 || title) && styles.actionBorder, pressed && { backgroundColor: colors.surface2 }]}
             >
-              {a.icon ? <Icon name={a.icon} size={20} color={a.danger ? colors.danger : colors.text} /> : null}
+              {a.avatar ? <Avatar uri={a.avatar.uri} name={a.avatar.name} size={28} />
+                : a.icon ? <Icon name={a.icon} size={20} color={a.danger ? colors.danger : colors.text} /> : null}
               <Text style={[styles.actionText, a.danger && { color: colors.danger }]}>{a.label}</Text>
             </Pressable>
           ))}
