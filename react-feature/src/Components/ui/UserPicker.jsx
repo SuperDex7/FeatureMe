@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import Icon from './Icon';
 import api from '../../services/AuthService';
+import { isBlocked } from '../../services/blocks';
 
 const DEFAULT_AVATAR = '/dpp.jpg';
 
@@ -8,8 +9,9 @@ const showDefaultAvatar = (event) => {
   if (!event.currentTarget.src.endsWith(DEFAULT_AVATAR)) event.currentTarget.src = DEFAULT_AVATAR;
 };
 
+// People you've blocked are left out (you can't feature or message them)
 const searchArtists = (q) => api.get(`/user/get/search/${encodeURIComponent(q)}?page=0&size=20`)
-  .then(({ data }) => data.content || []);
+  .then(({ data }) => (data.content || []).filter((user) => !isBlocked(user.userName)));
 
 // Search artists by username and pick them. With `selected`, results toggle
 // (checkmark when picked); without it, each result shows `actionLabel` and

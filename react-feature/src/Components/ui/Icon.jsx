@@ -38,6 +38,7 @@ const STROKE_ICONS = {
   userPlus: <><circle cx="10" cy="8" r="4" /><path d="M3 20c1.2-3.6 4-5.5 7-5.5s5.8 1.9 7 5.5M19 8v6M16 11h6" /></>,
   info: <><circle cx="12" cy="12" r="9" /><path d="M12 11v5.5M12 7.5v.5" /></>,
   flag: <><path d="M6 21V4" /><path d="M6 4h11l-2 4 2 4H6" /></>,
+  block: <><circle cx="12" cy="12" r="8.5" /><path d="M6 6l12 12" /></>,
   edit: <><path d="M4 20h4L19 9l-4-4L4 16z" /><path d="M13.5 6.5l4 4" /></>,
   file: <><path d="M6 3h8l4 4v14H6z" /><path d="M14 3v4h4" /></>,
   check: <path d="M5 12.5l4.5 4.5L19 7" />,

@@ -56,6 +56,15 @@ class NotificationServiceTest {
     }
 
     @Test
+    @DisplayName("nothing from someone you've blocked")
+    void skipsBlocked() {
+        when(mongoTemplate.exists(org.mockito.ArgumentMatchers.any(org.springframework.data.mongodb.core.query.Query.class),
+            org.mockito.ArgumentMatchers.eq("blocks"))).thenReturn(true);
+        service.notify("alice", "p1", "troll", "Liked Your Post!", NotificationsDTO.NotiType.POST);
+        verify(repository, org.mockito.Mockito.never()).save(org.mockito.ArgumentMatchers.any(Notification.class));
+    }
+
+    @Test
     @DisplayName("new notifications are pushed live; removals tell the page to reload")
     void livePushes() {
         LiveUpdates live = mock(LiveUpdates.class);

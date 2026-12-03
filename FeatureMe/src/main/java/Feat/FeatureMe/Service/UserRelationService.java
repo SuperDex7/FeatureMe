@@ -97,6 +97,11 @@ public class UserRelationService {
         }
     }
     
+    /** Stops A following B if they do (used when blocking) */
+    public void unfollowIfFollowing(String followerUserName, String followingUserName) {
+        if (isFollowing(followerUserName, followingUserName)) toggleFollow(followerUserName, followingUserName);
+    }
+
     /**
      * Check if user A follows user B
      */

@@ -781,3 +781,15 @@
     opacity: 0.7;
   }
 }
+
+/* One-to-one chat with someone you've blocked */
+.fm-msg__blocked {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--fm-space-3);
+  padding: var(--fm-space-3) var(--fm-space-4);
+  border-top: 1px solid var(--fm-border);
+  color: var(--fm-text-2);
+}

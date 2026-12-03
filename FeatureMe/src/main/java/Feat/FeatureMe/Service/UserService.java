@@ -208,6 +208,7 @@ public class UserService {
                 u.getFollowersCount(),
                 u.getFollowingCount(),
                 false,
+                null,
                 null
             );
         })
@@ -268,6 +269,7 @@ public class UserService {
             user.getFollowersCount(),
             user.getFollowingCount(),
             false,
+            null,
             null
         );
     }
@@ -319,6 +321,13 @@ public class UserService {
      * Comprehensive user deletion that removes all user-related data while preserving chats
      * @param id User ID to delete
      */
+    private BlockService blocks;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setBlocks(BlockService blocks) {
+        this.blocks = blocks;
+    }
+
     public void deleteUser(String id) {
         User user = userRepository.findById(id)
             .orElseThrow(() -> new IllegalArgumentException("User not found"));
@@ -374,6 +383,7 @@ public class UserService {
         
         // 7. Delete user relations (follow relationships)
         userRelationRepository.deleteByFollowerUserNameOrFollowingUserName(userName, userName);
+        if (blocks != null) blocks.removeAllFor(userName);
         
         // 8. Remove user from all chat rooms they're part of
         if (user.getChats() != null && !user.getChats().isEmpty()) {
@@ -517,7 +527,8 @@ public class UserService {
             user.getFollowingCount(),
             forMe && adminAccess.isAdmin(user),
             forMe && user.getTimedOutUntil() != null && user.getTimedOutUntil().isAfter(java.time.Instant.now())
-                ? user.getTimedOutUntil().toString() : null
+                ? user.getTimedOutUntil().toString() : null,
+            forMe && blocks != null ? blocks.blockedBy(user.getUserName()) : null
         );
     }
 

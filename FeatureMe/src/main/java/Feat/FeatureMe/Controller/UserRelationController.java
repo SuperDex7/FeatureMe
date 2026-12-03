@@ -20,6 +20,12 @@ public class UserRelationController {
     
     private final UserRelationService userRelationService;
     private final UserService userService;
+    private Feat.FeatureMe.Service.BlockService blocks;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setBlocks(Feat.FeatureMe.Service.BlockService blocks) {
+        this.blocks = blocks;
+    }
     
     public UserRelationController(UserRelationService userRelationService, UserService userService) {
         this.userRelationService = userRelationService;
@@ -41,6 +47,11 @@ public class UserRelationController {
             User currentUser = userService.findByUsernameOrEmail(email)
                 .orElseThrow(() -> new IllegalArgumentException("User not found"));
             
+            // Following needs no block between you; unfollowing always works
+            if (blocks != null && !userRelationService.isFollowing(currentUser.getUserName(), targetUserName)
+                    && blocks.blockedEitherWay(currentUser.getUserName(), targetUserName)) {
+                return ResponseEntity.status(403).body("Error: " + Feat.FeatureMe.Service.BlockService.REFUSED);
+            }
             String result = userRelationService.toggleFollow(currentUser.getUserName(), targetUserName);
             return ResponseEntity.ok(result);
             

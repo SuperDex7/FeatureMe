@@ -372,6 +372,27 @@ class PostsServiceTest {
     }
 
     @Test
+    @DisplayName("can't comment on or like the post of someone you've blocked or who blocked you; unliking still works")
+    void blockedInteractions() {
+        BlockService blocks = mock(BlockService.class);
+        postsService.setBlocks(blocks);
+        mockPost.setAuthor(mockUser); // testuser
+        when(postsRepository.findById("post123")).thenReturn(Optional.of(mockPost));
+        when(userRepository.findByUserName("troll")).thenReturn(Optional.of(new User()));
+        doThrow(new SaleException(org.springframework.http.HttpStatus.FORBIDDEN, BlockService.REFUSED))
+            .when(blocks).requireNotBlocked("testuser", "troll");
+
+        assertThrows(SaleException.class, () -> postsService.addComment("post123", "troll", "hi"));
+        verify(postCommentService, never()).addComment(anyString(), anyString(), anyString());
+
+        when(postLikeService.hasUserLiked("post123", "troll")).thenReturn(false);
+        assertThrows(SaleException.class, () -> postsService.addLike("post123", "troll"));
+        when(postLikeService.hasUserLiked("post123", "troll")).thenReturn(true);
+        postsService.addLike("post123", "troll");
+        verify(postLikeService).toggleLike("post123", "troll");
+    }
+
+    @Test
     @DisplayName("answering a feature request updates your Requests count live")
     void requestCountPushed() {
         LiveUpdates live = mock(LiveUpdates.class);

@@ -11,6 +11,7 @@ import { bannerStyle } from "../utils/banner";
 import { recordView } from "../utils/views";
 import "../Styling/TrendingPage.css";
 import { likeCount } from "../utils/likes";
+import { useBlocked } from "../services/blocks";
 
 const DEFAULT_AVATAR = "/dpp.jpg";
 const TOP_COUNT = 10;
@@ -19,8 +20,13 @@ const SPOTLIGHT_COUNT = 6;
 // The discovery page: the louder sibling of the feed. Rankings use all-time
 // likes, because the backend doesn't track weekly plays yet.
 function Trending() {
-  const [topPosts, setTopPosts] = useState([]);
-  const [spotlightPosts, setSpotlightPosts] = useState([]);
+  const [allTopPosts, setTopPosts] = useState([]);
+  const [allSpotlightPosts, setSpotlightPosts] = useState([]);
+  // Leave out people you've blocked
+  const blocked = useBlocked();
+  const shown = (list) => list.filter((p) => !blocked.has(p.author?.userName));
+  const topPosts = shown(allTopPosts);
+  const spotlightPosts = shown(allSpotlightPosts);
   const [currentUser, setCurrentUser] = useState(null);
   const [status, setStatus] = useState("loading");
   const [nowPlaying, setNowPlaying] = useState(null);

@@ -54,6 +54,13 @@ public class NotificationService implements ApplicationRunner {
 
     public void notify(String recipient, String refId, String actor, String text, NotificationsDTO.NotiType type) {
         if (recipient == null || recipient.isBlank()) return;
+        // Nothing from someone you've blocked (see BlockService; queried here
+        // directly because BlockService itself depends on notifications)
+        if (actor != null && mongoTemplate.exists(new org.springframework.data.mongodb.core.query.Query(
+                org.springframework.data.mongodb.core.query.Criteria.where("blocker").is(recipient).and("blocked").is(actor)),
+                "blocks")) {
+            return;
+        }
         Notification saved = repository.save(new Notification(recipient, refId, actor, text, Instant.now(), type));
         if (live != null && saved != null) live.notification(recipient, saved.toDTO());
     }

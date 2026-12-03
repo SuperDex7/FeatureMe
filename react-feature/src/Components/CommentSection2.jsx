@@ -3,6 +3,7 @@ import api, { getCurrentUser } from "../services/AuthService";
 import { deleteComment } from "../services/PostsService";
 import { adminDeleteComment } from "../services/AdminService";
 import ReportButton from "./ReportButton";
+import { useBlocked } from "../services/blocks";
 import Icon from "./ui/Icon";
 import "./CommentSection2.css";
 
@@ -178,6 +179,10 @@ function CommentSection2({
   //     console.error('Error adding reaction:', err);
   //   }
   // };
+
+  // Comments by people you've blocked aren't shown
+  const blocked = useBlocked();
+  const visibleComments = ((showAllComments ? paginatedComments : comments) || []).filter((c) => !blocked.has(c.userName));
 
   const deleteLabel = (comment) => {
     if (currentUser.userName === comment.userName) return "Delete your comment";
@@ -405,8 +410,8 @@ function CommentSection2({
       
       <div className="cs2-section-body">
         <div className="cs2-comments-list" style={{ maxHeight }}>
-          {(showAllComments ? paginatedComments : comments) && (showAllComments ? paginatedComments : comments).length > 0 ? (
-            (showAllComments ? paginatedComments : comments).map((comment, index) => 
+          {visibleComments.length > 0 ? (
+            visibleComments.map((comment, index) => 
               comment && comment.userName && comment.comment ? renderComment(comment, index) : null
             )
           ) : (

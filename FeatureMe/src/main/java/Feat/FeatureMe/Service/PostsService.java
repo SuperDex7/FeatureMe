@@ -196,6 +196,8 @@ public class PostsService {
         
         // Determine post status based on whether features are requested
         List<String> requestedFeatures = posts.getFeatures();
+        // Can't feature someone if either of you has blocked the other
+        if (blocks != null) blocks.requireNotBlockedWithAny(author.getUserName(), requestedFeatures);
         String postStatus = (requestedFeatures != null && !requestedFeatures.isEmpty()) ? "DRAFT" : "PUBLISHED";
         
         Posts post = new Posts(
@@ -396,6 +398,17 @@ public class PostsService {
     }
 
     private LiveUpdates live;
+    private BlockService blocks;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setBlocks(BlockService blocks) {
+        this.blocks = blocks;
+    }
+
+    /** Liking or commenting needs no block between you and the post's author */
+    private void requireNotBlocked(User author, String userName) {
+        if (blocks != null && author != null) blocks.requireNotBlocked(author.getUserName(), userName);
+    }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     void setLiveUpdates(LiveUpdates live) {
@@ -578,6 +591,8 @@ public class PostsService {
         Posts foundPost = post.get();
         User author = foundPost.getAuthor();
         userRepository.findByUserName(userName).orElseThrow(() -> new IllegalArgumentException("User not found"));
+        // Unliking always works; liking needs no block
+        if (!postLikeService.hasUserLiked(id, userName)) requireNotBlocked(author, userName);
 
         boolean isLiked = postLikeService.toggleLike(id, userName);
 
@@ -604,6 +619,7 @@ public class PostsService {
         Posts foundPost = post.get();
         User author = foundPost.getAuthor();
         userRepository.findByUserName(userName).orElseThrow(() -> new IllegalArgumentException("User not found"));
+        requireNotBlocked(author, userName);
 
         postCommentService.addComment(id, userName, comment);
         atomicUpdates.incPost(id, "totalComments", 1);

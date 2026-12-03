@@ -446,3 +446,9 @@ button.fm-profile-stats__item:focus-visible {
     justify-content: center;
   }
 }
+
+/* Profile of someone you've blocked */
+.fm-profile__blocked p {
+  margin: 0;
+  color: var(--fm-text-2);
+}

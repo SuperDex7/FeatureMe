@@ -11,6 +11,7 @@ import { getCurrentUser } from "../services/AuthService";
 import { bannerStyle } from "../utils/banner";
 import "../Styling/FeedItem.css";
 import { formatCents } from "../services/SalesService";
+import { useBlocked } from "../services/blocks";
 
 const DEFAULT_AVATAR = "/dpp.jpg";
 function formatRelativeTime(timestamp) {
@@ -249,7 +250,7 @@ function FeedItemModal({ open, onClose, id, author, description, time, title, fe
   );
 }
 
-function FeedItem({ id, author, description, time, title, features, genre, music, comments = [], likes = [], totalViews = 0, totalComments = 0, totalDownloads = 0, totalLikes, freeDownload = false, price = 0, saleStatus = null, salesCount = 0, currentUser: currentUserProp }) {
+function FeedItemCard({ id, author, description, time, title, features, genre, music, comments = [], likes = [], totalViews = 0, totalComments = 0, totalDownloads = 0, totalLikes, freeDownload = false, price = 0, saleStatus = null, salesCount = 0, currentUser: currentUserProp }) {
   const { userName, profilePic, role } = author ?? {};
   const [showAudioPlayer, setShowAudioPlayer] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
@@ -379,6 +380,13 @@ function FeedItem({ id, author, description, time, title, features, genre, music
       />
     </>
   );
+}
+
+// Posts by people you've blocked aren't shown
+function FeedItem(props) {
+  const blocked = useBlocked();
+  if (props.author?.userName && blocked.has(props.author.userName)) return null;
+  return <FeedItemCard {...props} />;
 }
 
 export default FeedItem;

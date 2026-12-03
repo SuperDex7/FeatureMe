@@ -9,6 +9,8 @@ import api, { getCurrentUser } from '../services/AuthService';
 import { validateChatFile, validateChatPhoto, getFileRestrictionsMessage } from '../utils/fileValidation';
 import '../Styling/MessagesPage.css';
 import ReportButton from '../Components/ReportButton';
+import BlockButton from '../Components/BlockButton';
+import { useBlocked } from '../services/blocks';
 
 const DEFAULT_AVATAR = '/dpp.jpg';
 const PAGE_SIZE = 15;
@@ -108,6 +110,7 @@ async function downloadFile(url, name) {
 function MessagesPage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const blocked = useBlocked();
 
   const [me, setMe] = useState(null);
   const [status, setStatus] = useState('loading');
@@ -522,6 +525,8 @@ function MessagesPage() {
 
   const members = active?.users || [];
   const others = members.filter((name) => name !== me.userName);
+  // A one-to-one chat with someone you've blocked: no message box
+  const blockedOther = others.length === 1 && blocked.has(others[0]) ? others[0] : null;
   const memberSummary = others.length === 0
     ? 'Just you'
     : others.length <= 3
@@ -569,6 +574,8 @@ function MessagesPage() {
                 {visibleChats.map((chat) => {
                   const id = chatIdOf(chat);
                   const isActive = id === activeId;
+                  const chatOthers = (chat.users || []).filter((name) => name !== me.userName);
+                  const blockedChat = chatOthers.length === 1 && blocked.has(chatOthers[0]);
                   return (
                     <li key={id}>
                       <button
@@ -583,7 +590,7 @@ function MessagesPage() {
                             <span className="fm-msg-convo__name">{chat.chatName || 'Untitled conversation'}</span>
                             <span className="fm-msg-convo__time">{formatListTime(chat.time)}</span>
                           </span>
-                          <span className="fm-msg-convo__preview">{previewText(chat.message)}</span>
+                          <span className="fm-msg-convo__preview">{blockedChat ? `You blocked @${chatOthers[0]}` : previewText(chat.message)}</span>
                         </span>
                       </button>
                     </li>
@@ -641,10 +648,16 @@ function MessagesPage() {
                       <p>No messages yet. Say hello and share what you&apos;re working on.</p>
                     </div>
                   ) : (
-                    <MessageList messages={messages} me={me.userName} onMediaLoad={keepPinned} />
+                    <MessageList messages={messages} me={me.userName} blocked={blocked} onMediaLoad={keepPinned} />
                   )}
                 </div>
 
+                {blockedOther ? (
+                  <div className="fm-msg__blocked" role="status">
+                    <span>You blocked @{blockedOther}. Unblock them to send messages.</span>
+                    <BlockButton userName={blockedOther} />
+                  </div>
+                ) : (
                 <form className="fm-msg__composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
                   <button
                     type="button"
@@ -679,6 +692,7 @@ function MessagesPage() {
                     <Icon name="send" size={18} />
                   </button>
                 </form>
+                )}
               </>
             ) : (
               <div className="fm-state fm-msg__placeholder">
@@ -846,7 +860,7 @@ function MessagesPage() {
 
 // ---------- Thread ----------
 
-function MessageList({ messages, me, onMediaLoad }) {
+function MessageList({ messages, me, blocked, onMediaLoad }) {
   const items = [];
   let lastDay = null;
   let lastSender = null;
@@ -873,6 +887,12 @@ function MessageList({ messages, me, onMediaLoad }) {
     }
 
     const mine = message.sender === me;
+    // From someone you've blocked: just say a message is hidden
+    if (!mine && blocked?.has(message.sender)) {
+      items.push(<li key={key} className="fm-msg-system"><span>Message from @{message.sender} hidden (you blocked them)</span></li>);
+      lastSender = null;
+      return;
+    }
     const first = message.sender !== lastSender;
     lastSender = message.sender;
 

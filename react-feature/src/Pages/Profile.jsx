@@ -20,6 +20,9 @@ import Pagination from '../Components/ui/Pagination';
 import { bannerStyle } from '../utils/banner';
 import ReportButton from '../Components/ReportButton';
 import AdminProfileTools from '../Components/admin/AdminProfileTools';
+import BlockButton from '../Components/BlockButton';
+import BlockedAccounts from '../Components/BlockedAccounts';
+import { useBlocked } from '../services/blocks';
 
 export default function Profile() {
   const { username } = useParams();
@@ -27,6 +30,7 @@ export default function Profile() {
 
   // Core data
   const [user, setUser] = useState(null);
+  const blockedSet = useBlocked();
   const [currentUser, setCurrentUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -364,6 +368,16 @@ export default function Profile() {
   };
 
   const isOwnProfile = currentUser?.userName === username;
+  // You blocked them: no follow or message, and their posts aren't shown
+  const youBlocked = !isOwnProfile && blockedSet.has(username);
+  // Blocking unfollows you both, so refresh the counts and the Follow button
+  const afterBlockChange = async () => {
+    try {
+      const { data } = await api.get(`/user/get/${username}`);
+      setUser(data);
+    } catch { /* keep what's shown */ }
+    loadRelationship();
+  };
 
   const closeEdit = () => {
     setIsEditing(false);
@@ -476,7 +490,12 @@ export default function Profile() {
 
             <div className="fm-profile-hero__side">
               <div className="fm-profile-hero__actions">
-                {currentUser && !isOwnProfile ? (
+                {currentUser && youBlocked ? (
+                  <>
+                    <ReportButton type="PROFILE" targetId={user.userName} subject={`@${user.userName}'s profile`} />
+                    <BlockButton userName={user.userName} onChange={afterBlockChange} />
+                  </>
+                ) : currentUser && !isOwnProfile ? (
                   <>
                     <button
                       type="button"
@@ -495,6 +514,7 @@ export default function Profile() {
                       Message
                     </button>
                     <ReportButton type="PROFILE" targetId={user.userName} subject={`@${user.userName}'s profile`} />
+                    <BlockButton userName={user.userName} onChange={afterBlockChange} />
                     {currentUser.admin && (
                       <AdminProfileTools
                         user={user}
@@ -557,6 +577,14 @@ export default function Profile() {
             )}
           </aside>
 
+          {youBlocked ? (
+            <section className="fm-profile__content">
+              <div className="fm-card fm-profile__blocked" role="status">
+                <h2 className="fm-profile__card-title">You blocked @{user.userName}</h2>
+                <p>You won&apos;t see their posts, comments or messages, and they can&apos;t follow you, message you or comment on your posts. Unblock them to see their posts again.</p>
+              </div>
+            </section>
+          ) : (
           <section className="fm-profile__content">
             <div className="fm-profile__tabs-row">
               <div className="fm-segmented" role="tablist" aria-label="Profile sections">
@@ -618,6 +646,7 @@ export default function Profile() {
               )}
             </div>
           </section>
+          )}
         </div>
       </main>
 
@@ -792,6 +821,8 @@ export default function Profile() {
                 </form>
               )}
             </section>
+
+            <BlockedAccounts />
 
             <section className="fm-profile-edit__section fm-profile-edit__danger">
               <h3>Delete account</h3>

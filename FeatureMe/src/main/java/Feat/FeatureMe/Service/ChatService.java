@@ -809,6 +809,12 @@ return newChat;
      * @param username The username to check
      * @return true if user is in the chat, false otherwise
      */
+    /** Who's in a chat (empty if it doesn't exist) */
+    public List<String> chatMembers(String chatRoomId) {
+        return chatsRepository.findById(chatRoomId).map(Chats::getUsers)
+            .map(users -> users == null ? List.<String>of() : users).orElse(List.of());
+    }
+
     public boolean isUserInChat(String chatRoomId, String username) {
         try {
             Chats chat = chatsRepository.findById(chatRoomId).orElse(null);

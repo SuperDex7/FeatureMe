@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { apiConfig } from '../config/api';
 import { invalidate } from '../utils/requestCache';
+import { rememberBlocked } from './blocks';
 
 // Create axios instance with base configuration
 const api = axios.create({
@@ -136,6 +137,7 @@ function fetchMe() {
   meRequest = api.get('/user/me')
     .then((response) => {
       meCache = { data: response.data, at: Date.now() };
+      rememberBlocked(response.data?.blocked);
       signedIn = true;
       meChecked = true;
       return response.data;

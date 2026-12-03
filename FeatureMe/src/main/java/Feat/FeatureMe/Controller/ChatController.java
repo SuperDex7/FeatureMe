@@ -45,6 +45,20 @@ public class ChatController {
     private ChatService chatService;
     @Autowired
     private SimpMessagingTemplate messagingTemplate;
+    @Autowired(required = false)
+    private Feat.FeatureMe.Service.BlockService blocks;
+
+    /** You can't start a chat with, add, or message someone across a block */
+    private void requireNoBlock(String userName, java.util.Collection<String> others) {
+        if (blocks != null) blocks.requireNotBlockedWithAny(userName, others);
+    }
+
+    /** One-to-one chats only: in a group, the blocker's app hides the messages */
+    private void requireNoBlockInDirectChat(String chatRoomId, String sender) {
+        if (blocks == null) return;
+        java.util.List<String> members = chatService.chatMembers(chatRoomId);
+        if (members.size() == 2) requireNoBlock(sender, members);
+    }
 
 
     @PostMapping("/create")
@@ -60,7 +74,10 @@ public class ChatController {
             User user = userService.findByUsernameOrEmail(email)
                 .orElseThrow(() -> new RuntimeException("User not found: " + email + " - account may have been deleted"));
             
+            requireNoBlock(user.getUserName(), req.users());
             return chatService.createChat(user, req.users(), req.chatname());
+        } catch (Feat.FeatureMe.Service.SaleException e) {
+            throw e;
         } catch (Exception e) {
             System.err.println("Error creating chat with users " + req.users() + ": " + e.getMessage());
             e.printStackTrace();
@@ -116,7 +133,10 @@ public class ChatController {
             User user = userService.findByUsernameOrEmail(email)
                 .orElseThrow(() -> new RuntimeException("User not found: " + email + " - account may have been deleted"));
             
+            requireNoBlock(user.getUserName(), java.util.List.of(username));
             return chatService.addUserToChat(chatRoomId, username, user);
+        } catch (Feat.FeatureMe.Service.SaleException e) {
+            throw e;
         } catch (Exception e) {
             System.err.println("Error adding user to chat " + chatRoomId + ": " + e.getMessage());
             e.printStackTrace();
@@ -159,6 +179,7 @@ public class ChatController {
                 .orElseThrow(() -> new RuntimeException("User not found: " + email + " - account may have been deleted"));
             
             // Upload file and get the response
+            if (chatService.isUserInChat(chatRoomId, user.getUserName())) requireNoBlockInDirectChat(chatRoomId, user.getUserName());
             FileUploadResponse response = chatService.uploadFileToChat(chatRoomId, file, user);
             
             // Send WebSocket message to notify all users in the chat about the file upload
@@ -170,6 +191,8 @@ public class ChatController {
             }
             
             return response;
+        } catch (Feat.FeatureMe.Service.SaleException e) {
+            throw e;
         } catch (Exception e) {
             System.err.println("Error uploading file to chat " + chatRoomId + ": " + e.getMessage());
             e.printStackTrace();
@@ -247,6 +270,7 @@ public class ChatController {
         }
         User userToAdd = userService.findByUsernameOrEmail(addedUserName)
             .orElseThrow(() -> new SecurityException("User to add not found: " + addedUserName));
+        requireNoBlock(adder.getUserName(), java.util.List.of(userToAdd.getUserName()));
 
         return chatService.joinChat(chatRoomId, userToAdd.getUserName(), adder.getUserName());
     }
@@ -255,6 +279,7 @@ public class ChatController {
     @SendTo("/topic/chat/{chatRoomId}")
     public ChatMessage sendMessage(@Payload ChatMessage chatMessage, @DestinationVariable String chatRoomId, Principal principal) {
         User sender = requireChatMember(principal, chatRoomId);
+        requireNoBlockInDirectChat(chatRoomId, sender.getUserName());
 
         chatMessage.setSender(sender.getUserName());
         chatMessage.setAddedBy(null);
