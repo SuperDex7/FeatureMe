@@ -10,6 +10,13 @@
         "simulator": true
       }
     },
+    "device": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "ios": {
+        "simulator": false
+      }
+    },
     "preview": {
       "distribution": "internal",
       "ios": {
@@ -35,4 +42,3 @@
     }
   }
 }
-
