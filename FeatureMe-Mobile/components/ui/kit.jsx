@@ -96,7 +96,11 @@ export function Avatar({ uri, name, size = 40, style }) {
 }
 
 /** Square-ish artwork. Posts have no cover image, so this is the brand gradient with the title's initial. */
-export function Artwork({ seed = '', size, height, style, children, rounded = radius.md }) {
+/**
+ * Track artwork. Posts have no cover art of their own: like the website, they show the
+ * artist's banner (image), over a gradient picked from seed for artists without one.
+ */
+export function Artwork({ seed = '', image, size, height, style, children, rounded = radius.md }) {
   const palettes = [
     brandGradient,
     ['#6a5fb4', '#5491cd', '#3f7fa8'],
@@ -110,6 +114,13 @@ export function Artwork({ seed = '', size, height, style, children, rounded = ra
   const dims = size ? { width: size, height: size } : { height: height || 180 };
   return (
     <LinearGradient colors={palette} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[dims, { borderRadius: rounded, overflow: 'hidden' }, style]}>
+      {realImage(image) ? (
+        <>
+          <Image source={{ uri: image }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} accessibilityIgnoresInvertColors />
+          {/* Keeps a title written over a photo readable */}
+          {children ? <LinearGradient colors={['transparent', 'rgba(0,0,0,0.55)']} start={{ x: 0, y: 0.35 }} end={{ x: 0, y: 1 }} style={StyleSheet.absoluteFill} pointerEvents="none" /> : null}
+        </>
+      ) : null}
       {children}
     </LinearGradient>
   );

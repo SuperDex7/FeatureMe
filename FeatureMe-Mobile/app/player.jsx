@@ -79,7 +79,7 @@ export default function Player() {
       </View>
 
       <View style={styles.body}>
-        <Artwork seed={track.id + track.title} size={artSize} style={styles.art} rounded={radius.lg}>
+        <Artwork seed={track.id + track.title} image={track.author?.banner} size={artSize} style={styles.art} rounded={radius.lg}>
           <View style={{ flex: 1, justifyContent: 'flex-end', padding: 18 }}>
             <Text style={styles.artTitle} numberOfLines={3}>{track.title}</Text>
           </View>

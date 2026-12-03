@@ -21,7 +21,7 @@ export function MiniPlayer({ style }) {
       accessibilityLabel={`Now playing: ${track.title} by ${track.author?.userName}. Open player`}
       style={[styles.mini, style]}
     >
-      <Artwork seed={track.id + track.title} size={42} rounded={8} />
+      <Artwork seed={track.id + track.title} image={track.author?.banner} size={42} rounded={8} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={type.smallStrong} numberOfLines={1}>{track.title}</Text>
         <Text style={type.tiny} numberOfLines={1}>{track.author?.userName}</Text>

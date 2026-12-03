@@ -166,7 +166,7 @@ function Explore() {
                 accessibilityLabel={`${post.title} by ${post.author?.userName}`}
                 style={{ marginLeft: i === 0 ? space[4] : 0, marginRight: i === spotlight.length - 1 ? space[4] : 0 }}
               >
-                <Artwork seed={post.id + post.title} style={styles.spot} rounded={radius.lg}>
+                <Artwork seed={post.id + post.title} image={post.author?.banner} style={styles.spot} rounded={radius.lg}>
                   <View style={styles.spotInner}>
                     <Text style={styles.spotTitle} numberOfLines={2}>{post.title}</Text>
                     <Text style={styles.spotBy} numberOfLines={1}>{post.author?.userName}</Text>

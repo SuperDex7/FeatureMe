@@ -43,6 +43,8 @@ export function AudioProvider({ children }) {
       player.setActiveForLockScreen(true, {
         title: post.title,
         artist: post.author?.userName,
+        // The artist's banner, as on the track's artwork in the app
+        artworkUrl: /^https?:\/\//i.test(post.author?.banner || '') ? post.author.banner : undefined,
       }, { showSeekForward: true, showSeekBackward: true });
     } catch {
       // Lock screen controls are a nice-to-have

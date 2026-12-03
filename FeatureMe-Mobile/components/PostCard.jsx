@@ -148,7 +148,7 @@ export default function PostCard({ post, onRemoved }) {
       </View>
 
       <Pressable onPress={open} accessibilityRole="button" accessibilityLabel={`Open ${post.title}`}>
-        <Artwork seed={post.id + post.title} height={190} style={styles.art}>
+        <Artwork seed={post.id + post.title} image={post.author?.banner} height={190} style={styles.art}>
           <View style={styles.artInner}>
             <Text style={styles.artTitle} numberOfLines={2}>{post.title}</Text>
           </View>
@@ -207,7 +207,7 @@ export function TrackRow({ post, rank, right }) {
       style={({ pressed }) => [rowStyles.row, pressed && { opacity: 0.7 }]}
     >
       {rank ? <Text style={rowStyles.rank}>{rank}</Text> : null}
-      <Artwork seed={post.id + post.title} size={50} rounded={8} />
+      <Artwork seed={post.id + post.title} image={post.author?.banner} size={50} rounded={8} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={type.bodyStrong} numberOfLines={1}>{post.title}</Text>
         <Text style={type.small} numberOfLines={1}>

@@ -108,7 +108,7 @@ function Details({ post, isOwner, me, authorBlocked, commentCount }) {
   const buyMode = useBuyMode();
   return (
     <View style={{ paddingHorizontal: space[4], paddingTop: space[3], gap: space[4] }}>
-      <Artwork seed={post.id + post.title} height={260} rounded={radius.lg}>
+      <Artwork seed={post.id + post.title} image={post.author?.banner} height={260} rounded={radius.lg}>
         <View style={{ flex: 1, justifyContent: 'flex-end', padding: 16, paddingRight: 90 }}>
           <Text style={styles.artTitle} numberOfLines={3}>{post.title}</Text>
         </View>

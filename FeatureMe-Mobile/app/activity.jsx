@@ -144,7 +144,7 @@ function Requests() {
       renderItem={({ item }) => (
         <Card style={{ gap: 12 }}>
           <Pressable onPress={() => router.push(`/post/${item.id}`)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }} accessibilityRole="button" accessibilityLabel={`Open ${item.title}`}>
-            <Artwork seed={item.id + item.title} size={58} rounded={10} />
+            <Artwork seed={item.id + item.title} image={item.author?.banner} size={58} rounded={10} />
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={type.bodyStrong} numberOfLines={1}>{item.title}</Text>
               <Text style={type.small} numberOfLines={1}>from <Text style={type.smallStrong}>{item.author?.userName}</Text> · {timeAgo(item.time)}</Text>
