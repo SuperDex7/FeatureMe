@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import Icon from "../ui/Icon";
+import UserPicker from "../ui/UserPicker";
 import {
   banUser, deletePost, endTimeout, findPost, getActions, getUser, holdPost, releasePost, searchUsers, timeOutUser, unbanUser,
 } from "../../services/AdminService";
@@ -190,33 +191,18 @@ function PersonCard({ person, onChanged }) {
   );
 }
 
+const personLine = (u) => [u.email, u.status !== "ACTIVE" && STATUS_LABELS[u.status]].filter(Boolean).join(" · ");
+
 function PeopleTool({ onAction }) {
-  const id = useId();
-  const [q, setQ] = useState("");
-  const [results, setResults] = useState(null);
   const [person, setPerson] = useState(null);
-  const [state, setState] = useState("idle"); // idle | loading | error
   const [error, setError] = useState(null);
+  // Bumped after a ban or timeout so the results show the new status
+  const [refreshKey, setRefreshKey] = useState(0);
 
-  const search = async (event) => {
-    event.preventDefault();
-    if (q.trim().length < 2) return;
-    setState("loading");
-    setError(null);
-    setPerson(null);
-    try {
-      setResults(await searchUsers(q.trim()));
-      setState("idle");
-    } catch (err) {
-      setError(saleError(err, "Couldn't search. Try again."));
-      setState("error");
-    }
-  };
-
-  const open = async (userId) => {
+  const open = async (user) => {
     setError(null);
     try {
-      setPerson(await getUser(userId));
+      setPerson(await getUser(user.id));
     } catch (err) {
       setError(saleError(err, "Couldn't open that account."));
     }
@@ -224,39 +210,29 @@ function PeopleTool({ onAction }) {
 
   const changed = (updated) => {
     setPerson(updated);
-    setResults((prev) => prev?.map((r) => (r.id === updated.id ? { ...r, status: updated.status } : r)));
+    setRefreshKey((n) => n + 1);
     onAction();
   };
 
   return (
     <div className="fm-admin__tool">
       <h3 className="fm-admin__subhead">People</h3>
-      <form className="fm-admin__search" onSubmit={search}>
-        <label className="fm-visually-hidden" htmlFor={id}>User name or email</label>
-        <input id={id} className="fm-input" placeholder="User name or email" value={q} onChange={(e) => setQ(e.target.value)} />
-        <button type="submit" className="fm-btn fm-btn--secondary" disabled={state === "loading"}>
-          <Icon name="search" size={18} />{state === "loading" ? "Finding…" : "Find"}
-        </button>
-      </form>
+      {/* Kept mounted while a person is open, so going back keeps the search */}
+      <div hidden={person !== null}>
+        <UserPicker
+          label="Find someone"
+          placeholder="User name or email"
+          search={searchUsers}
+          detail={personLine}
+          actionLabel="Open"
+          onPick={open}
+          refreshKey={refreshKey}
+        />
+      </div>
       {error && <p className="fm-field__error" role="alert">{error}</p>}
-      {results && !person && (
-        results.length === 0 ? <p className="fm-sales__muted">Nobody found.</p> : (
-          <ul className="fm-sales__list">
-            {results.map((r) => (
-              <li key={r.id} className="fm-sales__item">
-                <span className="fm-sales__item-meta">
-                  <span className="fm-sales__item-title">@{r.userName}</span>
-                  <span className="fm-sales__muted">{r.email}{r.status !== "ACTIVE" && ` · ${STATUS_LABELS[r.status]}`}</span>
-                </span>
-                <button type="button" className="fm-btn fm-btn--secondary" onClick={() => open(r.id)} aria-label={`Open @${r.userName}`}>Open</button>
-              </li>
-            ))}
-          </ul>
-        )
-      )}
       {person && (
         <>
-          {results?.length > 1 && <button type="button" className="fm-link-btn" onClick={() => setPerson(null)}>Back to results</button>}
+          <button type="button" className="fm-link-btn" onClick={() => setPerson(null)}>Back to search</button>
           <PersonCard key={person.id} person={person} onChanged={changed} />
         </>
       )}

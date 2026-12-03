@@ -68,11 +68,11 @@ public class ModerationService {
     /** By email (exact) or user name (starting with), at most 10 */
     public List<UserSummary> searchUsers(String q, Instant now) {
         String text = q == null ? "" : q.trim();
-        if (text.length() < 2) return List.of();
+        if (text.isEmpty() || text.equals("@")) return List.of();
         Criteria match = text.contains("@")
             ? Criteria.where("email").regex("^" + Pattern.quote(text) + "$", "i")
             : Criteria.where("userName").regex("^" + Pattern.quote(text.replaceFirst("^@", "")), "i");
-        Query query = new Query(match).limit(10).with(Sort.by("userName"));
+        Query query = new Query(match).limit(20).with(Sort.by("userName"));
         return mongoTemplate.find(query, User.class).stream()
             .map(u -> new UserSummary(u.getId(), u.getUserName(), u.getEmail(), u.getProfilePic(), status(u, now)))
             .toList();

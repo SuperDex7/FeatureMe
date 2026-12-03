@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import useReportTabs from "../hooks/useReportTabs";
 import Header from "../Components/Header";
 import Footer from "../Components/Footer";
 import Icon from "../Components/ui/Icon";
@@ -171,28 +172,19 @@ function ThisWeek() {
 }
 
 function AdminPage() {
-  const [tab, setTab] = useState("open");
-  const [reports, setReports] = useState([]);
-  const [openCount, setOpenCount] = useState(0);
-  const [hasMore, setHasMore] = useState(false);
-  const [page, setPage] = useState(0);
-  const [reportsState, setReportsState] = useState("loading"); // loading | ready | error
   const [money, setMoney] = useState(null);
   const [moneyState, setMoneyState] = useState("loading");
   const [notFound, setNotFound] = useState(false);
 
-  const loadReports = (status, nextPage) => {
-    setReportsState("loading");
-    getReports(status, nextPage)
-      .then((data) => {
-        setReports((prev) => (nextPage === 0 ? data.items : [...prev, ...data.items]));
-        setOpenCount(data.openCount);
-        setHasMore(data.hasMore);
-        setPage(nextPage);
-        setReportsState("ready");
-      })
-      .catch((err) => (isNotFound(err) ? setNotFound(true) : setReportsState("error")));
-  };
+  // Any admin call that comes back 404 means you aren't an admin
+  const handleNotFound = useCallback((err) => {
+    if (!isNotFound(err)) return false;
+    setNotFound(true);
+    return true;
+  }, []);
+  const {
+    tab, switchTab, openCount, items: reports, hasMore, state: reportsState, loadMore, retry, removeOpen,
+  } = useReportTabs(getReports, handleNotFound);
 
   const loadMoney = () => {
     setMoneyState("loading");
@@ -202,21 +194,8 @@ function AdminPage() {
   };
 
   useEffect(() => {
-    loadReports("open", 0);
     loadMoney();
   }, []);
-
-  const switchTab = (next) => {
-    if (next === tab) return;
-    setTab(next);
-    setReports([]);
-    loadReports(next, 0);
-  };
-
-  const onClosed = (id) => {
-    setReports((prev) => prev.filter((r) => r.id !== id));
-    setOpenCount((n) => Math.max(0, n - 1));
-  };
 
   if (notFound) return <NotFound />;
 
@@ -256,18 +235,18 @@ function AdminPage() {
             {reportsState === "error" ? (
               <div role="alert">
                 <p>Couldn&apos;t load reports.</p>
-                <button type="button" className="fm-btn fm-btn--secondary" onClick={() => loadReports(tab, 0)}>Try again</button>
+                <button type="button" className="fm-btn fm-btn--secondary" onClick={retry}>Try again</button>
               </div>
             ) : reportsState === "ready" && reports.length === 0 ? (
               <p className="fm-sales__muted">{tab === "open" ? "No open reports." : "No closed reports yet."}</p>
             ) : (
               <ul className="fm-admin__reports">
-                {reports.map((r) => <ReportItem key={r.id} report={r} dashboard={dashboard} onClosed={onClosed} />)}
+                {reports.map((r) => <ReportItem key={r.id} report={r} dashboard={dashboard} onClosed={removeOpen} />)}
               </ul>
             )}
             {reportsState === "loading" && <p className="fm-sales__muted">Loading…</p>}
             {hasMore && reportsState === "ready" && (
-              <button type="button" className="fm-btn fm-btn--secondary" onClick={() => loadReports(tab, page + 1)}>Show more</button>
+              <button type="button" className="fm-btn fm-btn--secondary" onClick={loadMore}>Show more</button>
             )}
           </section>
 

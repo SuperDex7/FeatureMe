@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import useReportTabs from "../../hooks/useReportTabs";
 import Icon from "../ui/Icon";
 import {
   adminDeleteComment, closeContentReport, deletePost, getContentReports, removeImage, timeOutUser,
@@ -146,34 +147,7 @@ function ContentReportItem({ report, onClosed }) {
 
 /** Reports of posts, comments, profiles and messages */
 function ContentReports() {
-  const [tab, setTab] = useState("open");
-  const [items, setItems] = useState([]);
-  const [openCount, setOpenCount] = useState(0);
-  const [hasMore, setHasMore] = useState(false);
-  const [page, setPage] = useState(0);
-  const [state, setState] = useState("loading");
-
-  const load = (status, nextPage) => {
-    setState("loading");
-    getContentReports(status, nextPage)
-      .then((data) => {
-        setItems((prev) => (nextPage === 0 ? data.items : [...prev, ...data.items]));
-        setOpenCount(data.openCount);
-        setHasMore(data.hasMore);
-        setPage(nextPage);
-        setState("ready");
-      })
-      .catch(() => setState("error"));
-  };
-
-  useEffect(() => { load("open", 0); }, []);
-
-  const switchTab = (next) => {
-    if (next === tab) return;
-    setTab(next);
-    setItems([]);
-    load(next, 0);
-  };
+  const { tab, switchTab, openCount, items, hasMore, state, loadMore, retry, removeOpen } = useReportTabs(getContentReports);
 
   return (
     <section className="fm-card fm-sales__card" aria-labelledby="fm-admin-content">
@@ -191,7 +165,7 @@ function ContentReports() {
       {state === "error" ? (
         <div role="alert">
           <p>Couldn&apos;t load reports.</p>
-          <button type="button" className="fm-btn fm-btn--secondary" onClick={() => load(tab, 0)}>Try again</button>
+          <button type="button" className="fm-btn fm-btn--secondary" onClick={retry}>Try again</button>
         </div>
       ) : state === "ready" && items.length === 0 ? (
         <p className="fm-sales__muted">{tab === "open" ? "Nothing reported." : "No closed reports yet."}</p>
@@ -201,14 +175,14 @@ function ContentReports() {
             <ContentReportItem
               key={r.id}
               report={r}
-              onClosed={(id) => { setItems((prev) => prev.filter((x) => x.id !== id)); setOpenCount((n) => Math.max(0, n - 1)); }}
+              onClosed={removeOpen}
             />
           ))}
         </ul>
       )}
       {state === "loading" && <p className="fm-sales__muted">Loading…</p>}
       {hasMore && state === "ready" && (
-        <button type="button" className="fm-btn fm-btn--secondary" onClick={() => load(tab, page + 1)}>Show more</button>
+        <button type="button" className="fm-btn fm-btn--secondary" onClick={loadMore}>Show more</button>
       )}
     </section>
   );
