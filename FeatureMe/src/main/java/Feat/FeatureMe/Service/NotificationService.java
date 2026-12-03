@@ -95,6 +95,11 @@ public class NotificationService implements ApplicationRunner {
         repository.deleteByRecipientAndRefId(recipient, refId);
     }
 
+    /** Removes everyone's notifications about one post (it was deleted) */
+    public void removeAllAbout(String refId) {
+        if (refId != null) repository.deleteByRefId(refId);
+    }
+
     /** Unfollowing removes the "Started following you" notification */
     public void removeFollow(String recipient, String follower) {
         repository.deleteByRecipientAndActorAndType(recipient, follower, NotificationsDTO.NotiType.PROFILE);

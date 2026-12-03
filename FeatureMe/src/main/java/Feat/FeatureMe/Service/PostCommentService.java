@@ -21,8 +21,11 @@ public class PostCommentService {
     
     private final PostCommentRepository postCommentRepository;
     private final UserRepository userRepository;
+    private final org.springframework.data.mongodb.core.MongoTemplate mongoTemplate;
     
-    public PostCommentService(PostCommentRepository postCommentRepository, UserRepository userRepository) {
+    public PostCommentService(PostCommentRepository postCommentRepository, UserRepository userRepository,
+            org.springframework.data.mongodb.core.MongoTemplate mongoTemplate) {
+        this.mongoTemplate = mongoTemplate;
         this.postCommentRepository = postCommentRepository;
         this.userRepository = userRepository;
     }
@@ -142,4 +145,34 @@ public class PostCommentService {
         return pics;
     }
     
+
+    /**
+     * The newest comments on each of these posts, at most limit each, in one
+     * query (plus one for everyone's pictures) instead of two per post.
+     */
+    public Map<String, List<CommentDTO>> recentComments(List<String> postIds, int limit) {
+        Map<String, List<CommentDTO>> result = new java.util.HashMap<>();
+        if (postIds.isEmpty()) return result;
+        List<org.bson.Document> pipeline = List.of(
+            new org.bson.Document("$match", new org.bson.Document("postId", new org.bson.Document("$in", postIds))),
+            new org.bson.Document("$group", new org.bson.Document("_id", "$postId").append("recent",
+                new org.bson.Document("$topN", new org.bson.Document("n", limit)
+                    .append("sortBy", new org.bson.Document("time", -1))
+                    .append("output", new org.bson.Document("id", "$_id").append("userName", "$userName").append("comment", "$comment").append("time", "$time"))))));
+        Map<String, List<org.bson.Document>> byPost = new java.util.HashMap<>();
+        java.util.Set<String> names = new java.util.HashSet<>();
+        for (org.bson.Document group : mongoTemplate.getCollection("post_comments").aggregate(pipeline)) {
+            List<org.bson.Document> recent = group.getList("recent", org.bson.Document.class);
+            byPost.put(String.valueOf(group.get("_id")), recent);
+            recent.forEach(d -> { if (d.getString("userName") != null) names.add(d.getString("userName")); });
+        }
+        Map<String, String> pics = ProfilePics.of(mongoTemplate, names);
+        byPost.forEach((postId, recent) -> result.put(postId,
+            recent.stream().map(d -> new CommentDTO(String.valueOf(d.get("id")), d.getString("userName"), pics.get(d.getString("userName")), d.getString("comment"), toInstant(d.get("time")))).collect(Collectors.toList())));
+        return result;
+    }
+
+    private static Instant toInstant(Object value) {
+        return value instanceof java.util.Date date ? date.toInstant() : (Instant) value;
+    }
 }

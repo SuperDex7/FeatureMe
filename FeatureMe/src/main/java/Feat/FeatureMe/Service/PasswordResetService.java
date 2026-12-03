@@ -130,8 +130,7 @@ public class PasswordResetService {
         }
         
         User user = userOpt.get();
-        user.setPassword(passwordEncoder.encode(newPassword));
-        userRepository.save(user);
+        userRepository.setPassword(user.getId(), passwordEncoder.encode(newPassword));
         
         // Mark code as used and delete it
         resetCode.setUsed(true);

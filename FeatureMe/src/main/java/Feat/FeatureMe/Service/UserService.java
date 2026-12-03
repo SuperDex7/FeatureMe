@@ -47,13 +47,17 @@ public class UserService {
     private final ChatsRepository chatsRepository;
     private final PasswordEncoder passwordEncoder;
     private final S3Service s3Service;
+    private final AtomicUpdates atomicUpdates;
+    private final PostsService postsService;
 
     public UserService(UserRepository userRepository, UserRelationService userRelationService, 
                       PostsRepository postsRepository, DemoRepository demoRepository,
                       PostLikeRepository postLikeRepository, PostCommentRepository postCommentRepository,
                       PostViewRepository postViewRepository, PostDownloadRepository postDownloadRepository,
                       UserRelationRepository userRelationRepository, ChatsRepository chatsRepository,
-                      PasswordEncoder passwordEncoder, S3Service s3Service, NotificationService notificationService) {
+                      PasswordEncoder passwordEncoder, S3Service s3Service, NotificationService notificationService, AtomicUpdates atomicUpdates, @org.springframework.context.annotation.Lazy PostsService postsService) {
+        this.atomicUpdates = atomicUpdates;
+        this.postsService = postsService;
         this.notificationService = notificationService;
         this.userRepository = userRepository;
         this.userRelationService = userRelationService;
@@ -69,8 +73,21 @@ public class UserService {
         this.s3Service = s3Service;
     }
 
-    public void saveUser(User user){
-        userRepository.save(user);
+    // Users are never saved whole: loading one, changing a field and saving it
+    // back undoes anything that changed in between (follows, likes, new posts),
+    // so each change below sets only its own fields.
+
+    /** After a profile picture or banner upload */
+    public void setPictures(String userId, String profilePic, String banner) {
+        java.util.Map<String, Object> fields = new java.util.HashMap<>();
+        fields.put("profilePic", profilePic);
+        fields.put("banner", banner);
+        atomicUpdates.setUserFields(userId, fields);
+    }
+
+    /** Links a Stripe customer, unless one was linked meanwhile */
+    public void setStripeCustomerId(String userId, String customerId) {
+        userRepository.setStripeCustomerIdIfMissing(userId, customerId);
     }
 
     public void clearNotifications(User user) {
@@ -100,8 +117,7 @@ public class UserService {
         }
         
         // Update password with new encoded password
-        user.setPassword(passwordEncoder.encode(newPassword));
-        userRepository.save(user);
+        atomicUpdates.setUserFields(userId, java.util.Map.of("password", passwordEncoder.encode(newPassword)));
         return true;
     }
 
@@ -117,19 +133,20 @@ public class UserService {
      * counts, createdAt) on every profile edit.
      */
     public void updateUser(String id, User updatedUser) {
-        User user = userRepository.findById(id).orElseThrow(() -> new IllegalArgumentException("User not found"));
+        if (!userRepository.existsById(id)) throw new IllegalArgumentException("User not found");
         // null = not sent (keep); "" = cleared
-        if (updatedUser.getBio() != null) user.setBio(limit(updatedUser.getBio(), 50));
-        if (updatedUser.getAbout() != null) user.setAbout(limit(updatedUser.getAbout(), 250));
-        if (updatedUser.getLocation() != null) user.setLocation(limit(updatedUser.getLocation(), 50));
+        java.util.Map<String, Object> fields = new java.util.HashMap<>();
+        if (updatedUser.getBio() != null) fields.put("bio", limit(updatedUser.getBio(), 50));
+        if (updatedUser.getAbout() != null) fields.put("about", limit(updatedUser.getAbout(), 250));
+        if (updatedUser.getLocation() != null) fields.put("location", limit(updatedUser.getLocation(), 50));
         if (updatedUser.getSocialMedia() != null) {
-            user.setSocialMedia(updatedUser.getSocialMedia().stream()
+            fields.put("socialMedia", updatedUser.getSocialMedia().stream()
                 .filter(link -> link != null && !link.isBlank())
                 .map(link -> limit(link, 300))
                 .limit(10)
                 .toList());
         }
-        userRepository.save(user);
+        atomicUpdates.setUserFields(id, fields);
     }
 
     private static String limit(String value, int max) {
@@ -310,50 +327,15 @@ public class UserService {
         
         String userName = user.getUserName();
         
-        // 1. Delete all posts created by the user
+        // 1. Delete all posts created by the user, the same way deleting one does
+        //    (likes, comments, views, downloads, notifications, files, open checkouts)
         if (user.getPosts() != null && !user.getPosts().isEmpty()) {
-            for (String postId : user.getPosts()) {
-                // Get post details to access music file URL and cleanup featuredOn references
-                postsRepository.findById(postId).ifPresent(post -> {
-                    // 1) Remove this post ID from all featured users' featuredOn lists
-                    try {
-                        List<String> featureUsernames = post.getFeatures();
-                        if (featureUsernames != null && !featureUsernames.isEmpty()) {
-                            List<User> featuredUsers = userRepository.findByUserNameIn(featureUsernames);
-                            for (User featuredUser : featuredUsers) {
-                                List<String> featuredOn = featuredUser.getFeaturedOn();
-                                if (featuredOn != null && featuredOn.remove(post.getId())) {
-                                    userRepository.save(featuredUser);
-                                }
-                            }
-                        }
-                    } catch (Exception e) {
-                        System.err.println("Failed to clean up featuredOn references for post " + postId + ": " + e.getMessage());
-                    }
-
-                    // 2) Delete music file from S3 if it exists and is not a default file
-                    if (post.getMusic() != null && !post.getMusic().isEmpty() && 
-                        !post.getMusic().startsWith("/") && post.getMusic().contains("amazonaws.com")) {
-                        try {
-                            // Extract S3 key from full URL
-                            String s3Key = extractS3KeyFromUrl(post.getMusic());
-                            if (s3Key != null) {
-                                s3Service.deleteFile(s3Key);
-                            }
-                        } catch (Exception e) {
-                            System.err.println("Failed to delete music file from S3: " + post.getMusic() + " - " + e.getMessage());
-                        }
-                    }
-                });
-                
-                // Delete all related data for each post
-                postLikeRepository.deleteByPostId(postId);
-                postCommentRepository.deleteByPostId(postId);
-                postViewRepository.deleteByPostId(postId);
-                postDownloadRepository.deleteByPostId(postId);
-                
-                // Delete the post itself
-                postsRepository.deleteById(postId);
+            for (String postId : List.copyOf(user.getPosts())) {
+                try {
+                    postsService.deletePost(postId);
+                } catch (IllegalArgumentException e) {
+                    // Already gone
+                }
             }
         }
         

@@ -57,7 +57,7 @@ public interface UserRelationRepository extends MongoRepository<UserRelation, St
     List<UserRelation> findFollowingUserNames(String followerUserName, UserRelation.RelationStatus status);
     
     // Delete relationship
-    void deleteByFollowerUserNameAndFollowingUserNameAndStatus(
+    long deleteByFollowerUserNameAndFollowingUserNameAndStatus(
         String followerUserName, String followingUserName, UserRelation.RelationStatus status);
     
     // Get recent followers (for notifications/activity feed)

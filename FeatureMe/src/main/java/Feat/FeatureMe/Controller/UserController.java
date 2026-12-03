@@ -445,7 +445,7 @@ public class UserController {
             // If no file upload but URL provided, use the URL
             userr.setBanner(userUpdateData.getBanner());
         }
-        userService.saveUser(userr);
+        userService.setPictures(userr.getId(), userr.getProfilePic(), userr.getBanner());
         userService.updateUser(userr.getId(), userUpdateData);
     }
     

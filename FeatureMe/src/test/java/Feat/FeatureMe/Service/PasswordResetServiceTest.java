@@ -48,6 +48,8 @@ class PasswordResetServiceTest {
         alice.setPassword("old-hash");
         when(userRepository.existsByEmail(EMAIL)).thenReturn(true);
         when(userRepository.findByEmail(EMAIL)).thenReturn(Optional.of(alice));
+        // Passwords are set with a single-field update
+        when(userRepository.setPassword(any(), anyString())).thenAnswer(inv -> { alice.setPassword(inv.getArgument(1)); return 1L; });
 
         service = new PasswordResetService(codeRepository, userRepository, new BCryptPasswordEncoder(4));
     }

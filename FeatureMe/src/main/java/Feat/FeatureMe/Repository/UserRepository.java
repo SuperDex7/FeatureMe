@@ -8,6 +8,8 @@ import Feat.FeatureMe.Entity.User;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.mongodb.repository.MongoRepository;
+import org.springframework.data.mongodb.repository.Query;
+import org.springframework.data.mongodb.repository.Update;
 
 public interface UserRepository extends MongoRepository<User, String> {
     
@@ -28,4 +30,13 @@ public interface UserRepository extends MongoRepository<User, String> {
     
     Optional<User> findByAppleOriginalTransactionId(String appleOriginalTransactionId);
     
+
+    // Single-field updates (saving a whole user undoes changes made meanwhile)
+    @Query("{ '_id': ?0 }")
+    @Update("{ '$set': { 'password': ?1 } }")
+    long setPassword(String id, String passwordHash);
+
+    @Query("{ '_id': ?0, 'stripeCustomerId': null }")
+    @Update("{ '$set': { 'stripeCustomerId': ?1 } }")
+    long setStripeCustomerIdIfMissing(String id, String customerId);
 }

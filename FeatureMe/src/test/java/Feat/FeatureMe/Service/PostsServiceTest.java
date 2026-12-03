@@ -54,6 +54,12 @@ class PostsServiceTest {
     @Mock
     private AtomicUpdates atomicUpdates;
 
+    @Mock
+    private Feat.FeatureMe.Repository.PostDownloadRepository postDownloadRepository;
+
+    @Mock
+    private SellingService sellingService;
+
     @InjectMocks
     private PostsService postsService;
 
@@ -199,6 +205,11 @@ class PostsServiceTest {
         verify(postLikeService, times(1)).deleteLikesForPost("post123");
         verify(postViewService, times(1)).deleteViewsForPost("post123");
         verify(atomicUpdates).removeFromUserList("testuser", "posts", "post123");
+        // Nothing about the post is left behind
+        verify(postDownloadRepository).deleteByPostId("post123");
+        verify(notificationService).removeAllAbout("post123");
+        verify(atomicUpdates).pullFromAllUsers("likedPosts", "post123");
+        verify(sellingService).postDeleted(mockPost);
     }
 
     @Test
@@ -358,5 +369,25 @@ class PostsServiceTest {
         Posts declined = splitPost("artist");
         assertTrue(postsService.rejectFeature("post123", "artist"));
         assertTrue(declined.getSale().getSplits().isEmpty());
+    }
+
+    @Test
+    @DisplayName("a list of posts loads everyone's recent likes and comments together, not post by post")
+    void listBatchesLikesAndComments() {
+        Posts other = new Posts();
+        other.setId("post456");
+        other.setAuthor(mockUser);
+        mockPost.setAuthor(mockUser);
+        when(userRepository.findAllById(anyIterable())).thenReturn(List.of(mockUser));
+        Feat.FeatureMe.Dto.LikesDTO like = new Feat.FeatureMe.Dto.LikesDTO("fan", "pic", Instant.EPOCH);
+        when(postLikeService.recentLikes(List.of("post123", "post456"), 10)).thenReturn(java.util.Map.of("post456", List.of(like)));
+        when(postCommentService.recentComments(List.of("post123", "post456"), 10)).thenReturn(java.util.Map.of());
+
+        List<PostsDTO> dtos = postsService.toDTOs(List.of(mockPost, other));
+
+        assertTrue(dtos.get(0).likes().isEmpty());
+        assertEquals(List.of(like), dtos.get(1).likes());
+        verify(postLikeService, never()).getRecentLikes(anyString(), anyInt());
+        verify(postCommentService, never()).getRecentComments(anyString(), anyInt());
     }
 }

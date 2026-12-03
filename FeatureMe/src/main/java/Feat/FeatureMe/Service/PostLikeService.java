@@ -20,8 +20,11 @@ public class PostLikeService {
     
     private final PostLikeRepository postLikeRepository;
     private final UserRepository userRepository;
+    private final org.springframework.data.mongodb.core.MongoTemplate mongoTemplate;
     
-    public PostLikeService(PostLikeRepository postLikeRepository, UserRepository userRepository) {
+    public PostLikeService(PostLikeRepository postLikeRepository, UserRepository userRepository,
+            org.springframework.data.mongodb.core.MongoTemplate mongoTemplate) {
+        this.mongoTemplate = mongoTemplate;
         this.postLikeRepository = postLikeRepository;
         this.userRepository = userRepository;
     }
@@ -201,5 +204,35 @@ public class PostLikeService {
         public long getTotalLikes() { 
             return totalLikes; 
         }
+    }
+
+    /**
+     * The newest likes on each of these posts, at most limit each, in one
+     * query (plus one for everyone's pictures) instead of two per post.
+     */
+    public Map<String, List<LikesDTO>> recentLikes(List<String> postIds, int limit) {
+        Map<String, List<LikesDTO>> result = new java.util.HashMap<>();
+        if (postIds.isEmpty()) return result;
+        List<org.bson.Document> pipeline = List.of(
+            new org.bson.Document("$match", new org.bson.Document("postId", new org.bson.Document("$in", postIds))),
+            new org.bson.Document("$group", new org.bson.Document("_id", "$postId").append("recent",
+                new org.bson.Document("$topN", new org.bson.Document("n", limit)
+                    .append("sortBy", new org.bson.Document("likedAt", -1))
+                    .append("output", new org.bson.Document("userName", "$userName").append("likedAt", "$likedAt"))))));
+        Map<String, List<org.bson.Document>> byPost = new java.util.HashMap<>();
+        java.util.Set<String> names = new java.util.HashSet<>();
+        for (org.bson.Document group : mongoTemplate.getCollection("post_likes").aggregate(pipeline)) {
+            List<org.bson.Document> recent = group.getList("recent", org.bson.Document.class);
+            byPost.put(String.valueOf(group.get("_id")), recent);
+            recent.forEach(d -> { if (d.getString("userName") != null) names.add(d.getString("userName")); });
+        }
+        Map<String, String> pics = ProfilePics.of(mongoTemplate, names);
+        byPost.forEach((postId, recent) -> result.put(postId,
+            recent.stream().map(d -> new LikesDTO(d.getString("userName"), pics.get(d.getString("userName")), toInstant(d.get("likedAt")))).collect(Collectors.toList())));
+        return result;
+    }
+
+    private static Instant toInstant(Object value) {
+        return value instanceof java.util.Date date ? date.toInstant() : (Instant) value;
     }
 }

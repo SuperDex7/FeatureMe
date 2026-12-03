@@ -55,8 +55,10 @@ public class UserRelationService {
         
         if (existingRelation.isPresent()) {
             // Unfollow
-            userRelationRepository.deleteByFollowerUserNameAndFollowingUserNameAndStatus(
+            long removed = userRelationRepository.deleteByFollowerUserNameAndFollowingUserNameAndStatus(
                 followerUserName, followingUserName, UserRelation.RelationStatus.ACTIVE);
+            // Two unfollows at once: only the one that removed it counts
+            if (removed == 0) return "Unfollowed";
             
             // Update counters (atomic: saving whole users loses concurrent follows)
             atomicUpdates.incUser(followingUserName, "followersCount", -1);
@@ -77,7 +79,12 @@ public class UserRelationService {
                 following.getProfilePic()
             );
             
-            userRelationRepository.save(newRelation);
+            try {
+                userRelationRepository.save(newRelation);
+            } catch (org.springframework.dao.DuplicateKeyException e) {
+                // Two follows at once (double tap): the other one counted it
+                return "Followed";
+            }
             
             // Update counters (atomic: saving whole users loses concurrent follows)
             atomicUpdates.incUser(followingUserName, "followersCount", 1);

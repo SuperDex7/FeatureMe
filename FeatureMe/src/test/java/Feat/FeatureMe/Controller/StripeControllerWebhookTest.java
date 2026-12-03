@@ -121,7 +121,7 @@ class StripeControllerWebhookTest {
         verify(subscriptionAccess).apply(account.capture(), eq(Store.STRIPE), eq("active"), eq(Access.GRANT), extra.capture());
         assertThat(target(account.getValue())).contains("\"stripeCustomerId\": \"cus_1\"");
         assertThat(extra.getValue().getUpdateObject().toJson()).contains("\"stripeSubscriptionId\": \"sub_1\"");
-        verify(userService, never()).saveUser(any());
+        verify(userService, never()).setStripeCustomerId(any(), any());
     }
 
     @ParameterizedTest(name = "API version {0}")
@@ -195,7 +195,7 @@ class StripeControllerWebhookTest {
             .andExpect(status().isOk())
             .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.success").value(false));
         verify(subscriptionAccess, never()).apply(any(), any(), any(), any(), any());
-        verify(userService, never()).saveUser(any());
+        verify(userService, never()).setStripeCustomerId(any(), any());
     }
 
     // ---- Paid posts ----

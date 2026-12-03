@@ -29,5 +29,7 @@ public interface NotificationRepository extends MongoRepository<Notification, St
 
     long deleteByRecipientAndRefId(String recipient, String refId);
 
+    long deleteByRefId(String refId);
+
     long deleteByRecipientAndActorAndType(String recipient, String actor, NotificationsDTO.NotiType type);
 }

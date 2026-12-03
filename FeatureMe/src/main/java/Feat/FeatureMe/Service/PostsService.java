@@ -42,8 +42,13 @@ public class PostsService {
     private final S3Service s3Service;
     private final NotificationService notificationService;
     private final AtomicUpdates atomicUpdates;
+    private final Feat.FeatureMe.Repository.PostDownloadRepository postDownloadRepository;
+    private final SellingService sellingService;
     
-    public PostsService(PostsRepository postsRepository, UserRepository userRepository, PostViewService postViewService, PostCommentService postCommentService, PostLikeService postLikeService, S3Service s3Service, NotificationService notificationService, AtomicUpdates atomicUpdates) {
+    public PostsService(PostsRepository postsRepository, UserRepository userRepository, PostViewService postViewService, PostCommentService postCommentService, PostLikeService postLikeService, S3Service s3Service, NotificationService notificationService, AtomicUpdates atomicUpdates,
+            Feat.FeatureMe.Repository.PostDownloadRepository postDownloadRepository, SellingService sellingService) {
+        this.postDownloadRepository = postDownloadRepository;
+        this.sellingService = sellingService;
         this.notificationService = notificationService;
         this.atomicUpdates = atomicUpdates;
         this.postsRepository = postsRepository;
@@ -81,6 +86,9 @@ public class PostsService {
         for (User user : userRepository.findAllById(authorIds)) {
             authors.put(user.getId(), user);
         }
+        List<String> postIds = posts.stream().map(Posts::getId).toList();
+        java.util.Map<String, List<LikesDTO>> likes = recentLikes(postIds);
+        java.util.Map<String, List<CommentDTO>> comments = recentComments(postIds);
         List<PostsDTO> result = new ArrayList<>(posts.size());
         for (Posts p : posts) {
             User u = authors.get(authorIdOf(p));
@@ -99,9 +107,9 @@ public class PostsService {
                 p.isFreeDownload(),
                 p.getGenre(),
                 p.getMusic(),
-                getCommentsForPost(p.getId()),
+                comments.getOrDefault(p.getId(), List.of()),
                 p.getTime(),
-                getLikesForPost(p.getId()),
+                likes.getOrDefault(p.getId(), List.of()),
                 getViewsForPost(p.getId()),
                 p.getTotalViews(),
                 p.getTotalComments(),
@@ -129,6 +137,25 @@ public class PostsService {
 
     private Page<PostsDTO> toDTOPage(Page<Posts> page) {
         return new PageImpl<>(toDTOs(page.getContent()), page.getPageable(), page.getTotalElements());
+    }
+
+    // The 10 newest likes and comments of every post in a list, in a few queries
+    private java.util.Map<String, List<LikesDTO>> recentLikes(List<String> postIds) {
+        try {
+            return postLikeService.recentLikes(postIds, 10);
+        } catch (Exception e) {
+            System.err.println("Couldn't load recent likes: " + e.getMessage());
+            return java.util.Map.of();
+        }
+    }
+
+    private java.util.Map<String, List<CommentDTO>> recentComments(List<String> postIds) {
+        try {
+            return postCommentService.recentComments(postIds, 10);
+        } catch (Exception e) {
+            System.err.println("Couldn't load recent comments: " + e.getMessage());
+            return java.util.Map.of();
+        }
     }
 
     private List<LikesDTO> getLikesForPost(String postId) {
@@ -416,6 +443,9 @@ public class PostsService {
             }
         }
         
+        // Everyone's notifications about it (likes, comments, sales, requests)
+        notificationService.removeAllAbout(id);
+
         // Clean up PENDING features (notify them that post was deleted)
         if (pendingFeatures != null && !pendingFeatures.isEmpty()) {
             List<User> pendingUsers = userRepository.findByUserNameIn(pendingFeatures);
@@ -460,6 +490,12 @@ public class PostsService {
         
         // Delete all views for this post from the PostView collection
         postViewService.deleteViewsForPost(id);
+
+        postDownloadRepository.deleteByPostId(id);
+        atomicUpdates.pullFromAllUsers("likedPosts", id);
+
+        // For sale: close unpaid checkouts, and delete the paid files unless someone owns a licence
+        sellingService.postDeleted(post);
         
         // Finally, delete the post from database
         postsRepository.deleteById(id);

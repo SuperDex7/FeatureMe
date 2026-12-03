@@ -115,7 +115,7 @@ public class StripeController {
             
             // Save customer ID to user
             user.setStripeCustomerId(customerId);
-            userService.saveUser(user);
+            userService.setStripeCustomerId(user.getId(), customerId);
         }
         
         SessionCreateParams sessionParams = SessionCreateParams.builder()
@@ -183,7 +183,7 @@ public class StripeController {
             
             // Save customer ID to user
             user.setStripeCustomerId(customerId);
-            userService.saveUser(user);
+            userService.setStripeCustomerId(user.getId(), customerId);
         }
         
         SessionCreateParams sessionParams = SessionCreateParams.builder()

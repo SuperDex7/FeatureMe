@@ -762,6 +762,28 @@ public class SellingService {
         }
     }
 
+    /**
+     * A post was deleted: nobody can pay for it any more, and its paid files
+     * go unless a buyer still holds a licence (they keep their downloads).
+     * Sales records stay, for buyers' licences and for tax.
+     */
+    public void postDeleted(Posts post) {
+        SaleListing listing = post.getSale();
+        if (listing == null) return;
+        closeCheckouts(post.getId(), Set.of(), null);
+        boolean owned = mongoTemplate.exists(new Query(Criteria.where("postId").is(post.getId())
+            .and("status").in(PostPurchase.PAID, PostPurchase.DISPUTED)), PostPurchase.class);
+        if (owned) return;
+        for (String key : new String[] { listing.getMp3Key(), listing.getWavKey(), listing.getStemsKey() }) {
+            if (key == null) continue;
+            try {
+                s3Service.deleteFile(key);
+            } catch (RuntimeException e) {
+                System.err.println("Selling: couldn't delete " + key + ": " + e.getMessage());
+            }
+        }
+    }
+
     private void expireQuietly(String sessionId) {
         try {
             stripe.expireCheckout(sessionId);
