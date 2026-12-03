@@ -145,11 +145,12 @@ export default function ProfileView({ userName, isMe }) {
         onEndReachedThreshold={0.5}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.accent} progressViewOffset={insets.top} />}
       />
-      {/* Pinned over the list, so the way out is always on screen however far you scroll */}
-      <View style={[styles.bannerBar, { top: insets.top + 4 }]} pointerEvents="box-none">
-        {!isMe ? <IconButton icon="chevron-left" label="Back" onPress={goBack} style={styles.onBanner} iconSize={24} /> : <View />}
-        {isMe ? <IconButton icon="settings" label="Settings" onPress={() => router.push('/settings')} style={styles.onBanner} /> : null}
-      </View>
+      {/* Back is pinned over the list, so the way out is always on screen however far you scroll */}
+      {!isMe ? (
+        <View style={[styles.bannerBar, { top: insets.top + 4 }]} pointerEvents="box-none">
+          <IconButton icon="chevron-left" label="Back" onPress={goBack} style={styles.onBanner} iconSize={24} />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -196,6 +197,12 @@ function ProfileHeader({ user, isMe, me, rel, followers, following, youBlocked, 
         ) : (
           <Artwork seed={name} style={StyleSheet.absoluteFill} rounded={0} />
         )}
+        {/* Settings sits on your banner and scrolls away with it */}
+        {isMe ? (
+          <View style={[styles.bannerBar, { top: topInset + 4, justifyContent: 'flex-end' }]}>
+            <IconButton icon="settings" label="Settings" onPress={() => router.push('/settings')} style={styles.onBanner} />
+          </View>
+        ) : null}
       </View>
       <View style={{ paddingHorizontal: space[4] }}>
         <Avatar uri={user.profilePic} name={name} size={88} style={styles.avatar} />
