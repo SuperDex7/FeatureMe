@@ -1,13 +1,16 @@
 import { useEffect, useSyncExternalStore } from "react";
 import api from "../services/AuthService";
+import { startLiveUpdates } from "../services/liveUpdates";
 
 const PAGE_SIZE = 20;
 
 // One shared copy of your notifications for the whole page, so the header
 // bell and the home dashboard show the same list and only load it once.
+// Kept live over a WebSocket (services/liveUpdates.js), along with how many
+// feature requests are waiting for you.
 // hasMore is tracked from batch sizes; "Load more" asks for notifications
 // older than the last one shown, so deleting one never shifts what comes next.
-let state = { items: [], total: 0, hasMore: false, status: "idle" };
+let state = { items: [], total: 0, hasMore: false, status: "idle", requests: 0 };
 const listeners = new Set();
 let loading = null;
 
@@ -24,9 +27,50 @@ function fetchBatch(before) {
   }));
 }
 
-function loadFirst() {
+function loadRequests() {
+  return api.get("/posts/pending-features/count")
+    .then(({ data }) => setState({ requests: Number(data?.count) || 0 }))
+    .catch((err) => console.error("Error loading feature requests:", err));
+}
+
+/** Call after answering a feature request, in case live updates are down */
+export const refreshRequests = loadRequests;
+
+// Reload the newest page, keeping the list the same length if it can
+function reloadFirst() {
+  return fetchBatch(null)
+    .then(({ items, remaining }) => setState({ items, total: remaining, hasMore: items.length < remaining, status: "ready" }))
+    .catch((err) => console.error("Error reloading notifications:", err));
+}
+
+function onLiveEvent(event) {
+  if (event?.type === "NOTIFICATION" && event.notification) {
+    const n = event.notification;
+    if (state.items.some((x) => x.notificationId === n.notificationId)) return;
+    setState({ items: [n, ...state.items], total: state.total + 1 });
+  } else if (event?.type === "NOTIFICATIONS_CHANGED") {
+    reloadFirst();
+  } else if (event?.type === "REQUESTS") {
+    setState({ requests: Number(event.count) || 0 });
+  }
+}
+
+let connectedBefore = false;
+function onLiveConnect() {
+  // The first connect comes right after the first load; later ones are
+  // reconnects, which may have missed something
+  if (connectedBefore) {
+    reloadFirst();
+    loadRequests();
+  }
+  connectedBefore = true;
+}
+
+function loadFirst(userName) {
+  startLiveUpdates(userName, { onEvent: onLiveEvent, onConnect: onLiveConnect });
   if (loading || state.status === "ready") return loading;
   setState({ status: "loading" });
+  loadRequests();
   loading = fetchBatch(null)
     .then(({ items, remaining }) => setState({ items, total: remaining, hasMore: items.length < remaining, status: "ready" }))
     .catch((err) => {
@@ -92,14 +136,15 @@ function subscribe(listener) {
 const getSnapshot = () => state;
 
 /**
- * Your notifications: { items, total, hasMore, status, loadMore, remove, clearAll }.
- * Pass enabled=false (e.g. while logged out) to skip loading.
+ * Your notifications: { items, total, hasMore, status, requests, loadMore, remove, clearAll }.
+ * requests is how many feature requests are waiting for you.
+ * Pass your user name once you're known; null (e.g. logged out) skips loading.
  */
-export default function useNotifications(enabled = true) {
+export default function useNotifications(userName) {
   const snapshot = useSyncExternalStore(subscribe, getSnapshot);
   useEffect(() => {
-    if (enabled) loadFirst();
-  }, [enabled]);
+    if (userName) loadFirst(userName);
+  }, [userName]);
   return {
     ...snapshot,
     loadMore,

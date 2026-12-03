@@ -32,7 +32,7 @@ function Homepage2() {
   const [activityOpen, setActivityOpen] = useState(false);
   const [analyticsOpen, setAnalyticsOpen] = useState(false);
   // Same list as the header bell (loaded once for both)
-  const notifications = useNotifications(Boolean(user));
+  const notifications = useNotifications(user?.userName);
 
   useEffect(() => {
     let cancelled = false;

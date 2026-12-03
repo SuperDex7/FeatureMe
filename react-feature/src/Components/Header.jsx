@@ -11,8 +11,22 @@ const NAV_LINKS = [
   { href: "/feed", label: "Feed", icon: "feed" },
   { href: "/trending", label: "Trending", icon: "trending" },
   { href: "/messages", label: "Messages", icon: "message" },
-  { href: "/pending-features", label: "Requests", icon: "music" },
+  { href: "/pending-features", label: "Requests", icon: "music" }, // shows a count (REQUESTS_HREF)
 ];
+
+const REQUESTS_HREF = "/pending-features";
+const shortCount = (n) => (n > 9 ? "9+" : String(n));
+
+// The number of feature requests waiting, beside the Requests links
+function RequestCount({ count }) {
+  if (!count) return null;
+  return (
+    <>
+      <span className="fm-header__count" aria-hidden="true">{shortCount(count)}</span>
+      <span className="fm-visually-hidden">, {count} waiting</span>
+    </>
+  );
+}
 
 // Main app header for logged-in pages.
 // Responsive: full search + labelled Create above 1100px; icon buttons below;
@@ -54,7 +68,7 @@ function Header() {
   }, []);
 
   // Shared with the home dashboard; loads once the user is known
-  const notifications = useNotifications(Boolean(currentUser?.userName));
+  const notifications = useNotifications(currentUser?.userName);
 
   // Close menus on outside click or Escape
   useEffect(() => {
@@ -82,6 +96,7 @@ function Header() {
 
   const isActive = (href) => location.pathname === href || location.pathname.startsWith(`${href}/`);
   const notiCount = notifications.total;
+  const requestCount = notifications.requests || 0;
   const userName = currentUser?.userName || "";
   // Set on /user/me while an admin has timed you out
   const timedOutUntil = currentUser?.timedOutUntil && new Date(currentUser.timedOutUntil) > new Date()
@@ -136,6 +151,7 @@ function Header() {
               aria-current={isActive(link.href) ? "page" : undefined}
             >
               {link.label}
+              {link.href === REQUESTS_HREF && <RequestCount count={requestCount} />}
             </a>
           ))}
         </nav>
@@ -212,11 +228,16 @@ function Header() {
               type="button"
               className="fm-header__avatar-btn"
               onClick={() => toggleMenu("user")}
-              aria-label="Account menu"
+              aria-label={requestCount > 0
+                ? `Account menu, ${requestCount} feature request${requestCount === 1 ? "" : "s"} waiting`
+                : "Account menu"}
               aria-expanded={openMenu === "user"}
               aria-haspopup="true"
             >
               <img src={avatar} alt="" />
+              {requestCount > 0 && (
+                <span className="fm-header__badge fm-header__badge--avatar" aria-hidden="true">{shortCount(requestCount)}</span>
+              )}
             </button>
 
             {openMenu === "user" && (
@@ -234,7 +255,7 @@ function Header() {
                   <li><a href={`/profile/${userName}`}><Icon name="user" size={18} />View profile</a></li>
                   <li><a href="/create-post"><Icon name="plus" size={18} />Create post</a></li>
                   <li><a href="/messages"><Icon name="message" size={18} />Messages</a></li>
-                  <li><a href="/pending-features"><Icon name="music" size={18} />Feature requests</a></li>
+                  <li><a href={REQUESTS_HREF}><Icon name="music" size={18} />Feature requests<RequestCount count={requestCount} /></a></li>
                   <li><a href="/purchases"><Icon name="bag" size={18} />Purchases</a></li>
                   <li><a href="/selling"><Icon name="wallet" size={18} />Selling</a></li>
                   {currentUser?.admin && <li><a href="/admin"><Icon name="info" size={18} />Admin</a></li>}
@@ -290,6 +311,7 @@ function Header() {
             >
               <Icon name={link.icon} />
               {link.label}
+              {link.href === REQUESTS_HREF && <RequestCount count={requestCount} />}
             </a>
           ))}
         </nav>

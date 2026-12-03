@@ -372,6 +372,17 @@ class PostsServiceTest {
     }
 
     @Test
+    @DisplayName("answering a feature request updates your Requests count live")
+    void requestCountPushed() {
+        LiveUpdates live = mock(LiveUpdates.class);
+        postsService.setLiveUpdates(live);
+        splitPost("artist");
+        when(postsRepository.countByPendingFeatures("artist")).thenReturn(2L);
+        assertTrue(postsService.approveFeature("post123", "artist"));
+        verify(live).requests("artist", 2L);
+    }
+
+    @Test
     @DisplayName("a list of posts loads everyone's recent likes and comments together, not post by post")
     void listBatchesLikesAndComments() {
         Posts other = new Posts();

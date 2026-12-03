@@ -221,6 +221,18 @@ class WebSocketAuthInterceptorTest {
         }
 
         @Test
+        @DisplayName("to your own live updates only")
+        void ownLiveTopicOnly() {
+            StompHeaderAccessor mine = connectedFrame(StompCommand.SUBSCRIBE);
+            mine.setDestination("/topic/live/" + USERNAME);
+            assertDoesNotThrow(() -> send(mine));
+
+            StompHeaderAccessor theirs = connectedFrame(StompCommand.SUBSCRIBE);
+            theirs.setDestination("/topic/live/someone-else");
+            assertThrows(AccessDeniedException.class, () -> send(theirs));
+        }
+
+        @Test
         @DisplayName("to any other topic is rejected")
         void unknownTopicRejected() {
             StompHeaderAccessor accessor = connectedFrame(StompCommand.SUBSCRIBE);

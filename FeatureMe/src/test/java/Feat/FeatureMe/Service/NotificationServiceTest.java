@@ -56,6 +56,29 @@ class NotificationServiceTest {
     }
 
     @Test
+    @DisplayName("new notifications are pushed live; removals tell the page to reload")
+    void livePushes() {
+        LiveUpdates live = mock(LiveUpdates.class);
+        service.setLiveUpdates(live);
+        when(repository.save(org.mockito.ArgumentMatchers.any(Notification.class))).thenAnswer(i -> i.getArgument(0));
+
+        service.notify("alice", "p1", "bob", "Liked Your Post!", NotificationsDTO.NotiType.POST);
+        ArgumentCaptor<NotificationsDTO> pushed = ArgumentCaptor.forClass(NotificationsDTO.class);
+        verify(live).notification(org.mockito.ArgumentMatchers.eq("alice"), pushed.capture());
+        assertThat(pushed.getValue().noti()).isEqualTo("Liked Your Post!");
+
+        service.removeComment("alice", "p1", "bob");
+        verify(live).notificationsChanged("alice");
+
+        when(mongoTemplate.findDistinct(org.mockito.ArgumentMatchers.any(org.springframework.data.mongodb.core.query.Query.class),
+            org.mockito.ArgumentMatchers.eq("recipient"), org.mockito.ArgumentMatchers.eq(Notification.class), org.mockito.ArgumentMatchers.eq(String.class)))
+            .thenReturn(java.util.List.of("carol", "dave"));
+        service.removeAllAbout("p1");
+        verify(live).notificationsChanged("carol");
+        verify(live).notificationsChanged("dave");
+    }
+
+    @Test
     @DisplayName("pages are newest first and capped at 50")
     void pageSizeCapped() {
         when(repository.findByRecipientOrderByTimeDesc(eq("alice"), any(Pageable.class))).thenReturn(new PageImpl<>(List.of()));

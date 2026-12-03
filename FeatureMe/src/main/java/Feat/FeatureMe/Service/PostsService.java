@@ -276,6 +276,7 @@ public class PostsService {
                     NotificationsDTO.NotiType.POST);
 
             }
+            pushRequestCounts(requestedFeatures);
         }
         
         return savedPost;
@@ -332,6 +333,7 @@ public class PostsService {
         
         postsRepository.save(post);
         atomicUpdates.addToUserList(approver.getUserName(), "featuredOn", postId);
+        pushRequestCounts(List.of(approverUserName));
         
         return true;
     }
@@ -381,19 +383,29 @@ public class PostsService {
             NotificationsDTO.NotiType.POST);
         
         postsRepository.save(post);
-
-
-        
+        pushRequestCounts(List.of(rejecterUserName));
         return true;
     }
     
     public List<PostsDTO> getPendingFeatureRequests(String userName) {
-        // Find all posts where user is in pendingFeatures
-        List<Posts> posts = postsRepository.findAll().stream()
-            .filter(post -> post.getPendingFeatures() != null && post.getPendingFeatures().contains(userName))
-            .collect(java.util.stream.Collectors.toList());
-        
-        return toDTOs(posts);
+        return toDTOs(postsRepository.findByPendingFeatures(userName));
+    }
+
+    public long countPendingFeatureRequests(String userName) {
+        return postsRepository.countByPendingFeatures(userName);
+    }
+
+    private LiveUpdates live;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setLiveUpdates(LiveUpdates live) {
+        this.live = live;
+    }
+
+    /** Updates the Requests count on these people's open pages */
+    private void pushRequestCounts(java.util.Collection<String> userNames) {
+        if (live == null || userNames == null) return;
+        for (String name : new java.util.LinkedHashSet<>(userNames)) live.requests(name, countPendingFeatureRequests(name));
     }
     
     
@@ -498,6 +510,7 @@ public class PostsService {
         
         // Finally, delete the post from database
         postsRepository.deleteById(id);
+        pushRequestCounts(pendingFeatures);
     }
 
     public List<PostsDTO> getFeaturedOn(String userName){

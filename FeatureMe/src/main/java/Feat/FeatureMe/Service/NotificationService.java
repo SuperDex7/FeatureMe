@@ -34,6 +34,17 @@ public class NotificationService implements ApplicationRunner {
     private final NotificationRepository repository;
     private final UserRepository userRepository;
     private final MongoTemplate mongoTemplate;
+    private LiveUpdates live;
+
+    /** Optional so tests (and anything without WebSockets) work without it */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setLiveUpdates(LiveUpdates live) {
+        this.live = live;
+    }
+
+    private void changed(String recipient) {
+        if (live != null) live.notificationsChanged(recipient);
+    }
 
     public NotificationService(NotificationRepository repository, UserRepository userRepository, MongoTemplate mongoTemplate) {
         this.repository = repository;
@@ -43,7 +54,8 @@ public class NotificationService implements ApplicationRunner {
 
     public void notify(String recipient, String refId, String actor, String text, NotificationsDTO.NotiType type) {
         if (recipient == null || recipient.isBlank()) return;
-        repository.save(new Notification(recipient, refId, actor, text, Instant.now(), type));
+        Notification saved = repository.save(new Notification(recipient, refId, actor, text, Instant.now(), type));
+        if (live != null && saved != null) live.notification(recipient, saved.toDTO());
     }
 
     /**
@@ -74,16 +86,20 @@ public class NotificationService implements ApplicationRunner {
 
     /** Deletes one of the recipient's notifications; false if it isn't theirs or doesn't exist */
     public boolean delete(String recipient, String notificationId) {
-        return repository.deleteByIdAndRecipient(notificationId, recipient) > 0;
+        boolean deleted = repository.deleteByIdAndRecipient(notificationId, recipient) > 0;
+        if (deleted) changed(recipient); // their other tabs
+        return deleted;
     }
 
     public void clear(String recipient) {
         repository.deleteByRecipient(recipient);
+        changed(recipient);
     }
 
     /** Undoing an action (unlike, deleted comment) removes the notification it created */
     public void removeMatching(String recipient, String refId, String actor, String text) {
         repository.deleteByRecipientAndRefIdAndActorAndText(recipient, refId, actor, text);
+        changed(recipient);
     }
 
     public void removeComment(String recipient, String postId, String commenter) {
@@ -93,16 +109,24 @@ public class NotificationService implements ApplicationRunner {
     /** Removes everything a user was notified about one post or chat */
     public void removeAbout(String recipient, String refId) {
         repository.deleteByRecipientAndRefId(recipient, refId);
+        changed(recipient);
     }
 
     /** Removes everyone's notifications about one post (it was deleted) */
     public void removeAllAbout(String refId) {
-        if (refId != null) repository.deleteByRefId(refId);
+        if (refId == null) return;
+        List<String> recipients = live == null ? List.of() : mongoTemplate.findDistinct(
+            new org.springframework.data.mongodb.core.query.Query(
+                org.springframework.data.mongodb.core.query.Criteria.where("refId").is(refId)),
+            "recipient", Notification.class, String.class);
+        repository.deleteByRefId(refId);
+        recipients.forEach(this::changed);
     }
 
     /** Unfollowing removes the "Started following you" notification */
     public void removeFollow(String recipient, String follower) {
         repository.deleteByRecipientAndActorAndType(recipient, follower, NotificationsDTO.NotiType.PROFILE);
+        changed(recipient);
     }
 
     /**

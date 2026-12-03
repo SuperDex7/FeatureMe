@@ -559,6 +559,18 @@ public class PostsController {
         
         return postsService.getPendingFeatureRequests(user.getUserName());
     }
+
+    /** For the badge in the header */
+    @GetMapping("/pending-features/count")
+    public java.util.Map<String, Long> countPendingFeatureRequests() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (!AuthUtils.isLoggedIn(authentication)) {
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.UNAUTHORIZED);
+        }
+        User user = userService.findByUsernameOrEmail(authentication.getName())
+            .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.UNAUTHORIZED));
+        return java.util.Map.of("count", postsService.countPendingFeatureRequests(user.getUserName()));
+    }
     
     /**
      * Validates file type based on user role

@@ -39,7 +39,8 @@ import jakarta.servlet.http.Cookie;
  *     set HTTP headers through SockJS).
  *   Connections with neither are rejected.
  *
- * SUBSCRIBE: /topic/chat/{chatRoomId} is only allowed for members of that chat.
+ * SUBSCRIBE: /topic/chat/{chatRoomId} is only allowed for members of that chat,
+ * and /topic/live/{userName} only for that user.
  *
  * SEND: requires an authenticated session; the handlers in ChatController enforce membership.
  */
@@ -196,6 +197,11 @@ public class WebSocketAuthInterceptor implements ChannelInterceptor, HandshakeIn
         }
 
         if (CHAT_DELETIONS_TOPIC.equals(destination)) {
+            return;
+        }
+
+        // Your own live updates (notifications, feature requests), nobody else's
+        if (destination.equals(Feat.FeatureMe.Service.LiveUpdates.topicFor(userName))) {
             return;
         }
 

@@ -9,6 +9,7 @@ import api, { getCurrentUser } from "../services/AuthService";
 import { formatCents, getMySplits } from "../services/SalesService";
 import { bannerStyle } from "../utils/banner";
 import { recordView } from "../utils/views";
+import useNotifications, { refreshRequests } from "../hooks/useNotifications";
 import "./PendingFeatures.css";
 
 const DEFAULT_AVATAR = "/dpp.jpg";
@@ -42,7 +43,7 @@ function PendingFeatures() {
   const [notice, setNotice] = useState(null);
   const [declining, setDeclining] = useState(null);
 
-  useEffect(() => {
+  const load = () => {
     Promise.allSettled([api.get("/posts/pending-features"), getCurrentUser()]).then(([pending, user]) => {
       if (user.status === "fulfilled") setCurrentUser(user.value || null);
       if (pending.status === "fulfilled") {
@@ -60,7 +61,16 @@ function PendingFeatures() {
         setStatus("error");
       }
     });
-  }, []);
+  };
+
+  useEffect(load, []);
+
+  // A new request arrived while you're here (live count went past the list): show it
+  const live = useNotifications(currentUser?.userName);
+  useEffect(() => {
+    if (status === "ready" && live.requests > requests.length) load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the live count changes
+  }, [live.requests]);
 
   const respond = async (request, accept) => {
     setBusy(request.id);
@@ -68,6 +78,7 @@ function PendingFeatures() {
     try {
       await api.post(`/posts/${accept ? "approve" : "reject"}-feature/${request.id}`);
       setRequests((prev) => prev.filter((r) => r.id !== request.id));
+      refreshRequests(); // the header count, in case live updates are down
       if (playing === request.id) setPlaying(null);
       setNotice(accept
         ? { tone: "success", text: <>You&apos;re on <a href={`/post/${request.id}`}>{request.title}</a>. It goes live once everyone invited has accepted.</> }
