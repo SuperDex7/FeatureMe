@@ -56,7 +56,7 @@ export default function Discover() {
           ) : null}
         </View>
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.genres} style={{ flexGrow: 0 }} keyboardShouldPersistTaps="handled">
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.genres} style={styles.genreBar} keyboardShouldPersistTaps="handled">
         <Chip label="All" selected={genres.length === 0} onPress={() => setGenres([])} />
         {GENRES.map((g) => <Chip key={g} label={g} selected={genres.includes(g)} onPress={() => toggleGenre(g)} />)}
       </ScrollView>
@@ -68,7 +68,7 @@ export default function Discover() {
               options={[{ value: 'tracks', label: 'Tracks' }, { value: 'people', label: 'People' }]}
               value={kind}
               onChange={setKind}
-              style={{ marginHorizontal: space[4], marginBottom: 8 }}
+              style={{ marginHorizontal: space[4], marginTop: space[3] }}
             />
           ) : null}
           {kind === 'people' && query ? <PeopleResults query={query} /> : <TrackResults query={query} genres={genres} />}
@@ -87,7 +87,7 @@ function TrackResults({ query, genres }) {
       data={posts}
       keyExtractor={(p) => p.id}
       renderItem={({ item }) => <TrackRow post={item} />}
-      contentContainerStyle={{ paddingHorizontal: space[4], paddingBottom: space[6] }}
+      contentContainerStyle={{ paddingHorizontal: space[4], paddingTop: space[3], paddingBottom: space[6] }}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
       onEndReached={list.loadMore}
@@ -109,7 +109,7 @@ function PeopleResults({ query }) {
       data={people}
       keyExtractor={(u) => u.id || u.userName}
       renderItem={({ item }) => <UserRow user={item} detail={item.bio || `${item.followersCount || 0} followers`} />}
-      contentContainerStyle={{ paddingHorizontal: space[4], paddingBottom: space[6] }}
+      contentContainerStyle={{ paddingHorizontal: space[4], paddingTop: space[3], paddingBottom: space[6] }}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
       onEndReached={list.loadMore}
@@ -151,7 +151,7 @@ function Explore() {
 
   return (
     <ScrollView
-      contentContainerStyle={{ paddingHorizontal: space[4], paddingBottom: space[8], gap: 10 }}
+      contentContainerStyle={{ paddingHorizontal: space[4], paddingTop: space[4], paddingBottom: space[8], gap: 10 }}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} tintColor={colors.accent} />}
     >
       {spotlight.length ? (
@@ -215,7 +215,9 @@ const styles = StyleSheet.create({
     borderColor: colors.borderStrong,
   },
   searchInput: { flex: 1, color: colors.text, fontSize: 16, minHeight: 44, fontFamily: fonts.w400 },
-  genres: { gap: 8, paddingHorizontal: space[4], paddingVertical: 12 },
+  genres: { gap: 8, paddingHorizontal: space[4], paddingTop: 12, paddingBottom: 14 },
+  // A divider under the genres, so cards scrolling under them don't look cut off
+  genreBar: { flexGrow: 0, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   spot: { width: 260, height: 170 },
   spotInner: { flex: 1, justifyContent: 'flex-end', padding: 14, paddingRight: 70 },
   spotTitle: { color: '#fff', fontSize: 20, fontWeight: '800', letterSpacing: -0.3, fontFamily: fonts.w800 },
