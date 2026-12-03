@@ -68,8 +68,10 @@ public final class LicensePdf {
             w.field("Licence", license.getName());
             w.field("Producer (licensor)", producer + " on FeatureMe");
             w.field("Artist (licensee)", licensee);
-            w.field("Price paid", dollars(p.getPriceCents()) + " (plus " + dollars(p.getServiceFeeCents())
-                + " service fee)");
+            w.field("Price paid", p.paidThroughApple()
+                // Apple charges in the buyer's own currency; this is the US price of the product
+                ? "Bought in the FeatureMe iPhone app (App Store price " + dollars(p.getPriceCents() + p.getServiceFeeCents()) + " in the US)"
+                : dollars(p.getPriceCents()) + " (plus " + dollars(p.getServiceFeeCents()) + " service fee)");
             w.field("Files", String.join(", ", files));
             w.gap(10);
 

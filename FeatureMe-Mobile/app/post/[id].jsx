@@ -10,9 +10,9 @@ import { FeatLine, LikeButton, PlayButton, openPostMenu, sharePost, useBuyMode }
 import { PlusMark } from '../../components/People';
 import { confirmBlock, showActions, showReport } from '../../components/Sheets';
 import { colors, radius, space, type, fonts } from '../../theme';
-import api, { errorMessage } from '../../services/api';
+import api, { API_BASE_URL, errorMessage, getToken } from '../../services/api';
 import { addComment, checkLiked, deleteComment, formatCents, getComments, getListing, getPost, trackDownload } from '../../services/content';
-import { openWebCheckout } from '../../services/buying';
+import { buyInApp, getInAppPrices, getLicensedFile, getOwnership, openWebCheckout } from '../../services/buying';
 import { timedOutUntil, useBlocked, useSession } from '../../services/session';
 import { count, timeAgo } from '../../utils/format';
 import usePaged from '../../utils/usePaged';
@@ -152,7 +152,7 @@ function Details({ post, isOwner, me, authorBlocked, commentCount }) {
 
       {post.freeDownload ? <DownloadButton post={post} /> : null}
 
-      {buyMode === 'link' && post.saleStatus ? <BuySection post={post} isOwner={isOwner} /> : null}
+      {(buyMode.inApp || buyMode.webLink) && post.saleStatus ? <BuySection post={post} isOwner={isOwner} buyMode={buyMode} /> : null}
 
       {isOwner ? <Insights post={post} isPlus={me?.role === 'USERPLUS'} /> : null}
 
@@ -183,51 +183,193 @@ function DownloadButton({ post }) {
   return <Button title="Free download" icon="download" variant="secondary" onPress={download} loading={busy} />;
 }
 
-/** Licences on sale. Paying happens on featureme.co (see services/buying.js for when this shows). */
-function BuySection({ post, isOwner }) {
+/**
+ * Licences on sale. On iPhone, leases are bought with Apple in-app purchase; on the US App Store
+ * there's also a link to buy on featureme.co (see services/buying.js).
+ */
+function BuySection({ post, isOwner, buyMode }) {
+  const { user: me } = useSession();
   const [listing, setListing] = useState(null);
   const [failed, setFailed] = useState(false);
+  const [appPrices, setAppPrices] = useState(buyMode.inApp && !isOwner ? null : {});
+  const [owned, setOwned] = useState(null);
+  const [busyTier, setBusyTier] = useState(null);
+  const [message, setMessage] = useState(null);
+
+  // Bumped after a purchase to load the listing and what you own again
+  const [version, setVersion] = useState(0);
   useEffect(() => {
     getListing(post.id).then(setListing).catch(() => setFailed(true));
-  }, [post.id]);
+    if (!isOwner) getOwnership(post.id).then(setOwned).catch(() => setOwned(null));
+  }, [post.id, isOwner, version]);
+  useEffect(() => {
+    if (buyMode.inApp && !isOwner) getInAppPrices(post.id).then(setAppPrices).catch(() => setAppPrices({}));
+  }, [post.id, isOwner, buyMode.inApp]);
+
+  const buy = async (tier) => {
+    setBusyTier(tier.tier);
+    setMessage(null);
+    try {
+      const result = await buyInApp(post.id, tier.tier);
+      if (result?.success) {
+        setMessage({ tone: 'info', text: `The ${tier.name} is yours. Your files are below.` });
+        setVersion((v) => v + 1);
+      } else if (result?.pending) {
+        setMessage({ tone: 'warning', text: 'Your purchase is waiting for approval. The licence is yours once it goes through.' });
+      }
+    } catch (err) {
+      Alert.alert("Couldn't buy this licence", errorMessage(err, err?.message || 'Try again in a moment.'));
+    } finally {
+      setBusyTier(null);
+    }
+  };
+
+  const ownedTiers = new Set(owned?.tiers || []);
+  const ownedCard = ownedTiers.size ? <OwnedLicence post={post} files={owned.files || []} tiers={[...ownedTiers]} /> : null;
 
   if (post.saleStatus === 'SOLD_EXCLUSIVE') {
     return (
-      <Card style={{ gap: 4 }}>
-        <Text style={type.heading}>Sold exclusively</Text>
-        <Text style={type.small}>Someone bought the exclusive rights, so licences aren't on sale any more.</Text>
-      </Card>
+      <>
+        {ownedCard}
+        <Card style={{ gap: 4 }}>
+          <Text style={type.heading}>Sold exclusively</Text>
+          <Text style={type.small}>Someone bought the exclusive rights, so licences aren't on sale any more.</Text>
+        </Card>
+      </>
     );
   }
-  if (failed) return null;
-  if (!listing) return <ActivityIndicator color={colors.accent} />;
-  const tiers = listing.tiers || [];
-  if (!tiers.length) return null;
+  if (failed) return ownedCard;
+  if (!listing || appPrices === null) return <ActivityIndicator color={colors.accent} />;
+  // Without the website link, only what can be bought in the app is shown (never website prices)
+  const tiers = (listing.tiers || []).filter((t) => buyMode.webLink || isOwner || appPrices[t.tier]);
+  if (!tiers.length) return ownedCard;
+  const timedOut = Boolean(timedOutUntil(me));
+  const anyInApp = tiers.some((t) => appPrices[t.tier]);
+  const rank = ['BASIC', 'PREMIUM', 'UNLIMITED', 'EXCLUSIVE'];
+  const ownsAtLeast = (tier) => [...ownedTiers].some((o) => rank.indexOf(o) >= rank.indexOf(tier));
 
   return (
-    <Card style={{ gap: 12 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
-        <Text style={type.heading} accessibilityRole="header">Licences</Text>
-        {listing.salesCount > 0 ? <Text style={type.tiny}>{listing.salesCount} sold</Text> : null}
-      </View>
-      {tiers.map((t) => (
-        <View key={t.tier} style={styles.tier}>
-          <View style={{ flex: 1 }}>
-            <Text style={type.bodyStrong}>{t.name}</Text>
-            <Text style={type.tiny}>{(t.files || []).map((f) => f === 'STEMS' ? 'Stems' : f).join(' + ')}</Text>
-          </View>
-          <Text style={styles.price}>{formatCents(t.priceCents)}</Text>
+    <>
+      {ownedCard}
+      <Card style={{ gap: 12 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
+          <Text style={type.heading} accessibilityRole="header">Licences</Text>
+          {listing.salesCount > 0 ? <Text style={type.tiny}>{listing.salesCount} sold</Text> : null}
         </View>
-      ))}
-      {listing.exclusiveOnHold ? <Text style={type.tiny}>Someone is checking out the exclusive right now.</Text> : null}
-      {isOwner ? (
-        <Text style={type.small}>Manage prices and see sales on featureme.co.</Text>
-      ) : (
-        <>
-          <Button title="Buy on featureme.co" icon="external-link" onPress={() => openWebCheckout(post.id)} size="lg" />
-          <Text style={[type.tiny, { textAlign: 'center' }]}>You'll finish buying on the FeatureMe website.</Text>
-        </>
-      )}
+        {tiers.map((t) => {
+          const inApp = appPrices[t.tier];
+          return (
+            <View key={t.tier} style={styles.tier}>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={type.bodyStrong}>{t.name}</Text>
+                <Text style={type.tiny}>{(t.files || []).map((f) => (f === 'STEMS' ? 'Stems' : f)).join(' + ')}</Text>
+                {buyMode.webLink && inApp ? <Text style={type.tiny}>{formatCents(t.totalCents || t.priceCents)} on featureme.co</Text> : null}
+              </View>
+              {isOwner ? <Text style={styles.price}>{formatCents(t.priceCents)}</Text>
+                : ownsAtLeast(t.tier) ? <Text style={[type.smallStrong, { color: colors.accentText }]}>Owned</Text>
+                  : inApp ? (
+                    <Button
+                      title={inApp.price}
+                      size="sm"
+                      onPress={() => buy(t)}
+                      loading={busyTier === t.tier}
+                      disabled={Boolean(busyTier) || timedOut}
+                      accessibilityLabel={`Buy the ${t.name} for ${inApp.price}`}
+                    />
+                  ) : <Text style={styles.price}>{formatCents(t.totalCents || t.priceCents)}</Text>}
+            </View>
+          );
+        })}
+        {message ? <Notice tone={message.tone} icon={message.tone === 'warning' ? 'clock' : 'check'}>{message.text}</Notice> : null}
+        {listing.exclusiveOnHold && buyMode.webLink ? <Text style={type.tiny}>Someone is checking out the exclusive right now.</Text> : null}
+        {isOwner ? (
+          <Text style={type.small}>Change prices and see your sales on the FeatureMe website.</Text>
+        ) : timedOut ? (
+          <Text style={type.small}>You can't buy while you're timed out.</Text>
+        ) : (
+          <>
+            {anyInApp ? <Text style={[type.tiny, { textAlign: 'center' }]}>Paid through the App Store. Licence terms are shown on featureme.co/buyer-terms.</Text> : null}
+            {buyMode.webLink ? (
+              <>
+                <Button
+                  title="Buy on featureme.co"
+                  icon="external-link"
+                  variant={anyInApp ? 'secondary' : 'primary'}
+                  onPress={() => openWebCheckout(post.id)}
+                  size={anyInApp ? 'md' : 'lg'}
+                />
+                <Text style={[type.tiny, { textAlign: 'center' }]}>
+                  {anyInApp ? 'Prices on the website are lower, and the exclusive is only sold there.' : "You'll finish buying on the FeatureMe website."}
+                </Text>
+              </>
+            ) : null}
+          </>
+        )}
+      </Card>
+    </>
+  );
+}
+
+/** The licence you own for this post: download its files and the licence PDF */
+function OwnedLicence({ post, files, tiers }) {
+  const [busy, setBusy] = useState(null);
+  const names = { BASIC: 'Basic lease', PREMIUM: 'Premium lease', UNLIMITED: 'Unlimited lease', EXCLUSIVE: 'Exclusive' };
+
+  const share = async (uri, title) => {
+    if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(uri, { dialogTitle: title });
+    else Alert.alert('Downloaded', 'The file was saved.');
+  };
+
+  const getFile = async (file) => {
+    setBusy(file);
+    try {
+      const link = await getLicensedFile(post.id, file);
+      const safe = (link.fileName || `${post.title}.${file === 'STEMS' ? 'zip' : file.toLowerCase()}`).replace(/[^\w\s.-]/g, '').trim();
+      const result = await FileSystem.downloadAsync(link.url, `${FileSystem.cacheDirectory}${safe}`);
+      if (result.status !== 200) throw new Error('Download failed');
+      await share(result.uri, post.title);
+    } catch (err) {
+      Alert.alert("Couldn't download", errorMessage(err, 'Check your connection and try again.'));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const getPdf = async () => {
+    setBusy('PDF');
+    try {
+      const { data } = await api.get('/purchases/mine', { params: { page: 0, size: 50 } });
+      const purchase = (data || []).find((p) => p.postId === post.id && p.status === 'PAID');
+      if (!purchase) throw new Error('missing');
+      const token = await getToken();
+      const safe = `${post.title} - licence`.replace(/[^\w\s.-]/g, '').trim() || 'licence';
+      const result = await FileSystem.downloadAsync(
+        `${API_BASE_URL}/purchases/license/${encodeURIComponent(purchase.purchaseId)}`,
+        `${FileSystem.cacheDirectory}${safe}.pdf`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      if (result.status !== 200) throw new Error('Download failed');
+      await share(result.uri, `${post.title} licence`);
+    } catch {
+      Alert.alert("Couldn't get the licence", 'Check your connection and try again.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <Card style={{ gap: 10 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <Icon name="check-circle" size={18} color={colors.accentText} />
+        <Text style={type.heading} accessibilityRole="header">Your licence</Text>
+      </View>
+      <Text style={type.small}>{tiers.map((t) => names[t] || t).join(', ')}</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {files.map((f) => (
+          <Button key={f} title={f === 'STEMS' ? 'Stems' : f} icon="download" variant="secondary" size="sm" onPress={() => getFile(f)} loading={busy === f} disabled={Boolean(busy)} />
+        ))}
+        <Button title="Licence PDF" icon="file-text" variant="secondary" size="sm" onPress={getPdf} loading={busy === 'PDF'} disabled={Boolean(busy)} />
+      </View>
     </Card>
   );
 }

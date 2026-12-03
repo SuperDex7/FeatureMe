@@ -31,6 +31,8 @@ import Feat.FeatureMe.Service.PostsService;
 import Feat.FeatureMe.Service.SaleException;
 import Feat.FeatureMe.Service.LicensePdf;
 import Feat.FeatureMe.Service.PurchaseReportService;
+import Feat.FeatureMe.Service.AppleLicenceService;
+import Feat.FeatureMe.Service.AppleSubscriptionService;
 import Feat.FeatureMe.Service.SellingService;
 import Feat.FeatureMe.Service.UserService;
 import Feat.FeatureMe.config.AuthUtils;
@@ -50,10 +52,13 @@ public class PurchaseController {
     private final PostDownloadService postDownloadService;
     private final PostsService postsService;
     private final PurchaseReportService reports;
+    private final AppleLicenceService appleLicences;
 
     public PurchaseController(SellingService selling, PostPurchaseService purchases, UserService userService,
-            PostDownloadService postDownloadService, PostsService postsService, PurchaseReportService reports) {
+            PostDownloadService postDownloadService, PostsService postsService, PurchaseReportService reports,
+            AppleLicenceService appleLicences) {
         this.reports = reports;
+        this.appleLicences = appleLicences;
         this.selling = selling;
         this.purchases = purchases;
         this.userService = userService;
@@ -152,6 +157,32 @@ public class PurchaseController {
     @PostMapping("/checkout/{postId}")
     public Map<String, String> checkout(@PathVariable String postId, @RequestParam String tier) {
         return Map.of("url", selling.checkout(postId, tier, currentUser()));
+    }
+
+    // ---- iPhone app: Apple in-app purchase ----------------------------------
+
+    /** Which licences of a post can be bought in the app, and the App Store product for each */
+    @GetMapping("/apple/quote/{postId}")
+    public List<AppleLicenceService.AppleTier> appleQuote(@PathVariable String postId) {
+        return appleLicences.appleTiers(postId, currentUserOrNull());
+    }
+
+    /** Before the App Store sheet opens: checks the licence can be bought and returns the purchase's appAccountToken */
+    @PostMapping("/apple/offer/{postId}")
+    public AppleLicenceService.Offer appleOffer(@PathVariable String postId, @RequestParam String tier) {
+        return appleLicences.offer(postId, tier, currentUser());
+    }
+
+    public record AppleCompleteRequest(String signedTransaction) { }
+
+    /** After Apple's purchase: verifies the signed transaction and gives the licence */
+    @PostMapping("/apple/complete")
+    public AppleLicenceService.Completed appleComplete(@RequestBody AppleCompleteRequest body) {
+        try {
+            return appleLicences.complete(body == null ? null : body.signedTransaction(), currentUser());
+        } catch (AppleSubscriptionService.RetryLaterException e) {
+            throw new SaleException(HttpStatus.SERVICE_UNAVAILABLE, "Couldn't check your purchase with Apple. Try again in a moment.");
+        }
     }
 
     /** The buyer backed out of checkout: frees an exclusive they were holding */

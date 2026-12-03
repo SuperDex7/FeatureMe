@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useFonts } from 'expo-font';
@@ -12,6 +12,7 @@ import { AudioProvider } from '../contexts/AudioContext';
 import { SheetHost } from '../components/Sheets';
 import { colors, navTheme } from '../theme';
 import { restoreSession, useSession } from '../services/session';
+import { finishPendingPurchases } from '../services/buying';
 import '../services/notifications'; // starts live updates when someone logs in
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -32,6 +33,11 @@ export default function RootLayout() {
   useEffect(() => {
     if (ready) SplashScreen.hideAsync().catch(() => {});
   }, [ready]);
+
+  // A licence paid for in the App Store but not yet recorded (the app closed, no signal): record it now
+  useEffect(() => {
+    if (status === 'in' && Platform.OS === 'ios') finishPendingPurchases().catch(() => {});
+  }, [status]);
 
   // While a saved login is checked the splash screen stays up. The navigator waits too,
   // so a link that opened the app (featureme.co/post/...) lands on the right screen.

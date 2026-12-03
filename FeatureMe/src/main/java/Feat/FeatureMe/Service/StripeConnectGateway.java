@@ -182,6 +182,7 @@ public class StripeConnectGateway {
      * for the same payment and person pays once: Stripe's idempotency keys
      * only last a day or so, so past transfers are looked up too.
      *
+     * @param chargeId the buyer's charge, or null for an in-app (Apple) sale
      * @param soldAt when the buyer paid
      * @return the transfer's id
      */
@@ -190,17 +191,23 @@ public class StripeConnectGateway {
         TransferListParams since = TransferListParams.builder().setDestination(accountId).setLimit(100L)
             .setCreated(TransferListParams.Created.builder().setGte(soldAt.getEpochSecond()).build()).build();
         for (Transfer earlier : Transfer.list(since).autoPagingIterable()) {
-            if (chargeId.equals(earlier.getSourceTransaction()) && userId.equals(earlier.getMetadata().get("userId"))) {
+            boolean sameSale = chargeId != null ? chargeId.equals(earlier.getSourceTransaction())
+                : paymentIntentId.equals(earlier.getMetadata().get("sale"));
+            if (sameSale && userId.equals(earlier.getMetadata().get("userId"))) {
                 return earlier.getId();
             }
         }
-        return Transfer.create(TransferCreateParams.builder()
+        TransferCreateParams.Builder transfer = TransferCreateParams.builder()
             .setAmount(cents)
             .setCurrency(currency)
             .setDestination(accountId)
-            .setSourceTransaction(chargeId)
             .putMetadata("userId", userId)
-            .build(), RequestOptions.builder().setIdempotencyKey("share-" + paymentIntentId + "-" + userId).build()).getId();
+            .putMetadata("sale", paymentIntentId);
+        // Card sales pay out of the buyer's charge; in-app (Apple) sales have none, so they come from
+        // FeatureMe's Stripe balance, which must have the money in it (Apple pays FeatureMe's bank, not Stripe)
+        if (chargeId != null) transfer.setSourceTransaction(chargeId);
+        return Transfer.create(transfer.build(),
+            RequestOptions.builder().setIdempotencyKey("share-" + paymentIntentId + "-" + userId).build()).getId();
     }
 
     /** Takes a share back after a refund or lost dispute */

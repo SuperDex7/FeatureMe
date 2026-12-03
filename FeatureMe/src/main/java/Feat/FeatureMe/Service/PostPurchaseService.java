@@ -82,6 +82,9 @@ public class PostPurchaseService {
             .setOnInsert("sellerCents", parseCents(metadata.get("sellerCents")))
             .setOnInsert("shares", sharesFrom(metadata))
             .setOnInsert("currency", metadata.getOrDefault("currency", "usd"))
+            .setOnInsert("source", metadata.get("source"))
+            .setOnInsert("appleTransactionId", metadata.get("appleTransactionId"))
+            .setOnInsert("appleProductId", metadata.get("appleProductId"))
             .setOnInsert("status", PostPurchase.PAID)
             .setOnInsert("createdAt", now)
             .setOnInsert("updatedAt", now);
@@ -137,9 +140,21 @@ public class PostPurchaseService {
 
     /** Paid sales up to this time with someone still to be paid (disputed and refunded ones wait or never pay) */
     public List<PostPurchase> sharesDue(Instant soldBefore) {
+        return sharesDue(soldBefore, soldBefore);
+    }
+
+    /**
+     * The same, with a separate hold for in-app (Apple) sales: Apple pays
+     * FeatureMe about a month after the sale, and buyers ask Apple, not us, for refunds.
+     */
+    public List<PostPurchase> sharesDue(Instant soldBefore, Instant appleSoldBefore) {
+        Criteria stripeSales = new Criteria().andOperator(
+            Criteria.where("source").ne(PostPurchase.SOURCE_APPLE), Criteria.where("createdAt").lte(soldBefore));
+        Criteria appleSales = new Criteria().andOperator(
+            Criteria.where("source").is(PostPurchase.SOURCE_APPLE), Criteria.where("createdAt").lte(appleSoldBefore));
         return mongoTemplate.find(new Query(Criteria.where("status").is(PostPurchase.PAID)
-            .and("createdAt").lte(soldBefore)
-            .and("shares").elemMatch(Criteria.where("transferId").is(null).and("cents").gt(0))), PostPurchase.class);
+            .and("shares").elemMatch(Criteria.where("transferId").is(null).and("cents").gt(0))
+            .orOperator(stripeSales, appleSales)), PostPurchase.class);
     }
 
     /** Refunded sales where someone's part hasn't been taken back yet */

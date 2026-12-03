@@ -31,9 +31,16 @@ export const IOS_PRODUCT_IDS = [
   'com.featureme.app.plus.yearly',
 ];
 
+// Licences for posts are consumables: com.featureme.app.licence.<US price in cents>.
+// The server picks the product for each licence (GET /purchases/apple/quote/:postId).
+const LICENCE_PREFIX = 'com.featureme.app.licence.';
+export const isLicenceProduct = (id) => typeof id === 'string' && id.startsWith(LICENCE_PREFIX);
+
 class IAPService {
   constructor() {
     this.products = [];
+    // Licence products StoreKit has loaded: id -> localized price ("$24.99", "24,99 €")
+    this.licencePrices = {};
     this.purchaseUpdateSubscription = null;
     this.purchaseErrorSubscription = null;
     // The purchase the sheet is open for: { productId, resolve, reject }
@@ -218,6 +225,7 @@ class IAPService {
    * offers them again next time.
    */
   async deliver(purchase) {
+    if (isLicenceProduct(purchase.productId)) return this.deliverLicence(purchase);
     const validationResult = await this.validateReceipt(purchase);
     if (validationResult.success) {
       try {
@@ -247,7 +255,7 @@ class IAPService {
       try {
         const result = await this.deliver(purchase);
         if (!pending) return;
-        if (result.success) pending.resolve({ success: true, purchase });
+        if (result.success) pending.resolve({ success: true, purchase, data: result.data });
         else pending.reject(new Error(result.error || 'Purchase could not be verified'));
       } catch (error) {
         if (pending) pending.reject(error);
@@ -336,6 +344,86 @@ class IAPService {
       }
       
       return { success: false, error: errorMessage };
+    }
+  }
+
+  // ---- Licences ------------------------------------------------------------
+
+  async ensureConnected() {
+    if (!this.isInitialized) await this.initialize();
+  }
+
+  /** Loads licence products from the App Store. Returns { productId: localized price } for the ones that exist. */
+  async loadLicencePrices(productIds) {
+    const wanted = [...new Set(productIds.filter(isLicenceProduct))];
+    if (!wanted.length) return {};
+    await this.ensureConnected();
+    const missing = wanted.filter((id) => !this.licencePrices[id]);
+    if (missing.length) {
+      const items = await fetchProducts({ skus: missing, type: 'in-app' });
+      (items || []).forEach((item) => { this.licencePrices[item.id] = item.displayPrice; });
+    }
+    const prices = {};
+    wanted.forEach((id) => { if (this.licencePrices[id]) prices[id] = this.licencePrices[id]; });
+    return prices;
+  }
+
+  /**
+   * Buys a licence. appAccountToken comes from the server's offer, so the
+   * server can match Apple's transaction to the post and licence.
+   * Resolves { success: true, data: { purchaseId, postId, tier } } once the server has recorded it,
+   * or { success: false, cancelled | pending: true }.
+   */
+  async purchaseLicence(productId, appAccountToken) {
+    const prices = await this.loadLicencePrices([productId]);
+    if (!prices[productId]) {
+      throw new Error("This licence isn't available in the App Store yet. Try again later.");
+    }
+    if (this.pendingPurchase) {
+      throw new Error('A purchase is already in progress');
+    }
+    return new Promise((resolve, reject) => {
+      this.pendingPurchase = { productId, resolve, reject };
+      requestPurchase({ request: { apple: { sku: productId, appAccountToken } }, type: 'in-app' })
+        .catch((error) => this.settlePurchaseError(error));
+    });
+  }
+
+  /**
+   * Sends a licence purchase to the server and, once it's recorded, tells
+   * the App Store it's delivered. If the server can't take it yet (offline,
+   * logged into another account) it stays unfinished and StoreKit offers it
+   * again, so the buyer never pays without getting the licence.
+   */
+  async deliverLicence(purchase) {
+    try {
+      const { data } = await api.post('/purchases/apple/complete', { signedTransaction: purchase.purchaseToken });
+      try {
+        await finishTransaction({ purchase, isConsumable: true });
+      } catch {
+        // Recorded already; StoreKit will offer it again and the server answers the same
+      }
+      return { success: true, data };
+    } catch (error) {
+      return {
+        success: false,
+        error: error.response?.data?.error || "Your payment went through but we couldn't confirm the licence yet. "
+          + 'Open the app again with a connection and it will finish.',
+      };
+    }
+  }
+
+  /** Licence purchases paid for but not yet delivered (the app closed, no connection): finish them now */
+  async deliverUnfinishedLicences() {
+    if (Platform.OS !== 'ios') return;
+    try {
+      await this.ensureConnected();
+      const purchases = await getAvailablePurchases();
+      for (const purchase of purchases || []) {
+        if (isLicenceProduct(purchase.productId)) await this.deliverLicence(purchase);
+      }
+    } catch {
+      // Tried again next launch
     }
   }
 

@@ -744,7 +744,7 @@ class SellingServiceTest {
         p.setShares(new ArrayList<>(List.of(shares)));
         when(purchases.byPaymentIntent("pi_1")).thenReturn(List.of(p));
         when(purchases.findById("pur_1")).thenReturn(Optional.of(p));
-        when(purchases.sharesDue(any())).thenReturn(List.of(p));
+        when(purchases.sharesDue(any(), any())).thenReturn(List.of(p));
         p.setCreatedAt(PAID_AT);
         return p;
     }
@@ -842,7 +842,7 @@ class SellingServiceTest {
         verify(stripe, never()).transferShare(any(), any(), any(), any(), anyLong(), any(), any());
         Instant now = PAID_AT.plusSeconds(1);
         selling.payDueShares(now);
-        verify(purchases).sharesDue(now.minus(java.time.Duration.ofDays(7)));
+        verify(purchases).sharesDue(now.minus(java.time.Duration.ofDays(7)), now.minus(java.time.Duration.ofDays(45)));
     }
 
     @Test
@@ -851,7 +851,7 @@ class SellingServiceTest {
         SalePricing pricing = new SalePricing(15, 300, 500000, new BigDecimal("4.4"), 30);
         new SellingService(mongo, postsRepository, stripe, pricing, purchases, s3, audio, notifications,
             "https://featureme.test/", false, 0).payDueShares(PAID_AT);
-        verify(purchases).sharesDue(PAID_AT);
+        verify(purchases).sharesDue(PAID_AT, PAID_AT.minus(java.time.Duration.ofDays(45)));
         assertThatThrownBy(() -> new SellingService(mongo, postsRepository, stripe, pricing, purchases, s3, audio,
             notifications, "https://featureme.test/", false, -1)).isInstanceOf(IllegalArgumentException.class);
     }
@@ -890,7 +890,7 @@ class SellingServiceTest {
     void takeBackRetried() throws StripeException {
         PostPurchase p = splitSale(share("s1", 1424, "tr_1"));
         p.setStatus(PostPurchase.REFUNDED);
-        when(purchases.sharesDue(any())).thenReturn(List.of());
+        when(purchases.sharesDue(any(), any())).thenReturn(List.of());
         when(purchases.sharesToTakeBack()).thenReturn(List.of(p));
         selling.payDueShares(PAID_AT);
         verify(purchases).markShareReversed("pur_1", "s1");

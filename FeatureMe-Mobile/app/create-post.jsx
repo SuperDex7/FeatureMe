@@ -196,7 +196,7 @@ export default function CreatePost() {
               onChange={(v) => setFreeDownload(v === 'free')}
               options={[{ value: 'none', label: 'Stream only' }, { value: 'free', label: 'Free download' }]}
             />
-            {buyMode === 'link' ? <Text style={type.small}>To sell licences for this track, post it from featureme.co.</Text> : null}
+            {buyMode.webLink ? <Text style={type.small}>To sell licences for this track, post it from featureme.co.</Text> : null}
           </View>
 
           {submitError ? <Notice tone="danger" icon="alert-circle">{submitError}</Notice> : null}

@@ -11,7 +11,7 @@ const STEPS = [
   { title: "Agree to the seller terms", text: "The short version: only sell music that's yours, with no uncleared samples." },
   { title: "Set up payouts", text: "Stripe asks for your details and bank account. It takes a few minutes, and FeatureMe never sees your bank details." },
   { title: "Choose Sell licences on a post", text: "Upload the full-quality WAV, add stems if you have them, and price each licence: Basic, Premium, Stems and Exclusive." },
-  { title: "Get paid", text: "Your part of each sale is sent to your Stripe account after 7 days, then paid out to your bank." },
+  { title: "Get paid", text: "Your part of each sale is sent to your Stripe account after 7 days (45 for sales in the iPhone app), then paid out to your bank." },
 ];
 const TIER_NAMES = { BASIC: "Basic lease", PREMIUM: "Premium lease", STEMS: "Stems lease", EXCLUSIVE: "Exclusive rights" };
 

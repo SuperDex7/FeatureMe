@@ -466,6 +466,19 @@ public class MongoIndexConfig implements CommandLineRunner {
             System.err.println("Error creating open checkout indexes: " + e.getMessage());
         }
         try {
+            mongoTemplate.indexOps("apple_licence_offers").ensureIndex(new Index()
+                .on("deleteAt", org.springframework.data.domain.Sort.Direction.ASC)
+                .expire(0)
+                .named("offer_expiry_idx"));
+            // One record per Apple transaction, however many times the app sends it
+            mongoTemplate.indexOps("post_purchases").ensureIndex(new Index()
+                .on("appleTransactionId", org.springframework.data.domain.Sort.Direction.ASC)
+                .sparse()
+                .named("purchase_apple_transaction_idx"));
+        } catch (Exception e) {
+            System.err.println("Error creating Apple licence indexes: " + e.getMessage());
+        }
+        try {
             mongoTemplate.indexOps("seller_terms_acceptances").ensureIndex(new Index()
                 .on("userId", org.springframework.data.domain.Sort.Direction.ASC)
                 .on("version", org.springframework.data.domain.Sort.Direction.ASC)

@@ -55,6 +55,7 @@ class PurchaseControllerTest {
     @MockitoBean private PostDownloadService postDownloadService;
     @MockitoBean private PostsService postsService;
     @MockitoBean private PurchaseReportService reports;
+    @MockitoBean private Feat.FeatureMe.Service.AppleLicenceService appleLicences;
     @MockitoBean private JwtService jwtService;
     @MockitoBean private CachedUserDetailsService cachedUserDetailsService;
     @MockitoBean private RateLimitingService rateLimitingService;

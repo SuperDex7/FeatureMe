@@ -22,11 +22,20 @@ public class PostPurchase {
     public static final String REFUNDED = "REFUNDED";
     public static final String DISPUTED = "DISPUTED";
 
+    /** Where it was paid: null for Stripe (featureme.co), APPLE for in-app purchase on iPhone */
+    public static final String SOURCE_APPLE = "APPLE";
+    /** Apple sales use this prefix in place of Stripe's ids, so they never clash */
+    public static final String APPLE_ID_PREFIX = "apple:";
+
     @Id
     private String id;
 
     private String checkoutSessionId;
     private String paymentIntentId;
+    private String source;
+    /** In-app purchases: Apple's transaction id and product */
+    private String appleTransactionId;
+    private String appleProductId;
 
     private String postId;
     private String postTitle;
@@ -117,6 +126,13 @@ public class PostPurchase {
     public List<SaleShare> getShares() { return shares; }
     public void setShares(List<SaleShare> shares) { this.shares = shares; }
     public boolean paidByTransfers() { return shares != null && !shares.isEmpty(); }
+    public String getSource() { return source; }
+    public void setSource(String source) { this.source = source; }
+    public boolean paidThroughApple() { return SOURCE_APPLE.equals(source); }
+    public String getAppleTransactionId() { return appleTransactionId; }
+    public void setAppleTransactionId(String appleTransactionId) { this.appleTransactionId = appleTransactionId; }
+    public String getAppleProductId() { return appleProductId; }
+    public void setAppleProductId(String appleProductId) { this.appleProductId = appleProductId; }
 
     /** What this person earns from the sale, as its author or a featured artist */
     public long centsFor(String userId) {

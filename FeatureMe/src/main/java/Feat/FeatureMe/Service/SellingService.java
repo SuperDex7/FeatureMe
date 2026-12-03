@@ -73,6 +73,14 @@ public class SellingService {
     private final boolean termsCheckbox;
     /** Everyone's paid this many days after a sale, so a refund for a scam or a bad file usually comes first */
     private final int payoutHoldDays;
+    /** In-app (Apple) sales wait longer: Apple pays FeatureMe about a month after the sale */
+    private int applePayoutHoldDays = 45;
+
+    @Value("${payments.apple.payout-hold-days:45}")
+    void setApplePayoutHoldDays(int days) {
+        if (days < 0) throw new IllegalArgumentException("payments.apple.payout-hold-days can't be negative");
+        this.applePayoutHoldDays = days;
+    }
 
     public SellingService(MongoTemplate mongoTemplate, PostsRepository postsRepository, StripeConnectGateway stripe,
             SalePricing pricing, PostPurchaseService purchases, S3Service s3Service, AudioProcessor audio,
@@ -620,6 +628,50 @@ public class SellingService {
 
     /** Starts Stripe Checkout for one licence of a post. Returns the URL to send the buyer to. */
     public String checkout(String postId, String tierName, User buyer) {
+        PreparedSale sale = prepareSale(postId, tierName, buyer);
+        Posts post = sale.post();
+        LicenseTier tier = sale.tier();
+        SalePricing.Quote quote = sale.quote();
+        Map<String, String> metadata = sale.metadata();
+        User seller = sale.seller();
+        String termsMessage = null;
+        if (termsCheckbox) {
+            metadata.put("termsVersion", SaleTerms.BUYER_VERSION);
+            termsMessage = "I agree to the " + tier.displayName() + " terms shown on the post and the [buyer terms and "
+                + "refund policy](" + frontendUrl + "/buyer-terms).";
+        }
+
+        String postUrl = frontendUrl + "/post/" + post.getId();
+        StripeConnectGateway.Checkout checkout;
+        try {
+            checkout = stripe.createPostCheckout(quote,
+                truncate(post.getTitle(), 200), tier.displayName(), seller.getUserName(), buyer.getEmail(), metadata,
+                postUrl + "?purchase=success&tier=" + tier.name(), postUrl + "?purchase=canceled&tier=" + tier.name(),
+                termsMessage);
+        } catch (StripeException e) {
+            if (tier.exclusive()) clearHold(postId, buyer.getId());
+            System.err.println("Stripe: checkout failed for post " + postId + ": " + e.getMessage());
+            throw new SaleException(HttpStatus.BAD_GATEWAY, "Couldn't start checkout. Try again in a minute.");
+        }
+        mongoTemplate.save(new OpenCheckout(checkout.id(), postId, tier.name(), Instant.now().plus(EXCLUSIVE_HOLD)));
+        if (tier.exclusive()) {
+            mongoTemplate.updateFirst(new Query(Criteria.where("_id").is(postId)
+                    .and("sale.exclusiveHoldBuyerId").is(buyer.getId())),
+                new Update().set("sale.exclusiveHoldSessionId", checkout.id()), Posts.class);
+        }
+        return checkout.url();
+    }
+
+    /** One licence a buyer may buy now: the post, its price, and the details the sale is recorded with */
+    public record PreparedSale(Posts post, LicenseTier tier, SalePricing.Quote quote, User seller,
+            Map<String, String> metadata) { }
+
+    /**
+     * Every check a sale needs (on sale, creator can be paid, not your own,
+     * not already owned), for checkout on the website and in-app purchase.
+     * An exclusive is held for this buyer.
+     */
+    public PreparedSale prepareSale(String postId, String tierName, User buyer) {
         LicenseTier tier = LicenseTier.parse(tierName);
         if (tier == null) {
             throw new SaleException(HttpStatus.BAD_REQUEST, "Pick a licence.");
@@ -692,32 +744,31 @@ public class SellingService {
             metadata.put("share" + i, PostPurchaseService.shareMetadata(shares.get(i)));
         }
         metadata.put("currency", quote.currency());
-        String termsMessage = null;
-        if (termsCheckbox) {
-            metadata.put("termsVersion", SaleTerms.BUYER_VERSION);
-            termsMessage = "I agree to the " + tier.displayName() + " terms shown on the post and the [buyer terms and "
-                + "refund policy](" + frontendUrl + "/buyer-terms).";
-        }
+        return new PreparedSale(post, tier, quote, seller, metadata);
+    }
 
-        String postUrl = frontendUrl + "/post/" + post.getId();
-        StripeConnectGateway.Checkout checkout;
-        try {
-            checkout = stripe.createPostCheckout(quote,
-                truncate(post.getTitle(), 200), tier.displayName(), seller.getUserName(), buyer.getEmail(), metadata,
-                postUrl + "?purchase=success&tier=" + tier.name(), postUrl + "?purchase=canceled&tier=" + tier.name(),
-                termsMessage);
-        } catch (StripeException e) {
-            if (tier.exclusive()) clearHold(postId, buyer.getId());
-            System.err.println("Stripe: checkout failed for post " + postId + ": " + e.getMessage());
-            throw new SaleException(HttpStatus.BAD_GATEWAY, "Couldn't start checkout. Try again in a minute.");
+    /**
+     * Records an in-app purchase Apple has confirmed (see AppleLicenceService).
+     * Exclusives aren't sold in the app: Apple doesn't let us refund the
+     * loser of a race for one.
+     *
+     * @return true if this call recorded it
+     */
+    public boolean recordAppleSale(String transactionId, Map<String, String> metadata, String buyerName,
+            Instant paidAt) {
+        String id = PostPurchase.APPLE_ID_PREFIX + transactionId;
+        boolean recorded = purchases.recordPaid(id, id, metadata, buyerName, false, paidAt);
+        if (recorded) {
+            Posts post = postsRepository.findById(metadata.get("postId")).orElse(null);
+            SaleListing sale = post == null ? null : post.getSale();
+            if (sale != null && sale.soldExclusively() && sale.getExclusiveSoldAt() != null
+                    && paidAt.isAfter(sale.getExclusiveSoldAt())) {
+                // Bought in the moments the exclusive was being sold; Apple only refunds when the buyer asks
+                System.err.println("Selling: in-app lease " + id + " of post " + post.getId()
+                    + " was paid after the exclusive sold. CHECK BY HAND (the buyer can ask Apple for a refund).");
+            }
         }
-        mongoTemplate.save(new OpenCheckout(checkout.id(), postId, tier.name(), Instant.now().plus(EXCLUSIVE_HOLD)));
-        if (tier.exclusive()) {
-            mongoTemplate.updateFirst(new Query(Criteria.where("_id").is(postId)
-                    .and("sale.exclusiveHoldBuyerId").is(buyer.getId())),
-                new Update().set("sale.exclusiveHoldSessionId", checkout.id()), Posts.class);
-        }
-        return checkout.url();
+        return recorded;
     }
 
     /**
@@ -885,6 +936,11 @@ public class SellingService {
         closeCheckouts(postId, Set.of(), sessionId);
         // Leases paid after this but recorded before it (Stripe doesn't promise the order)
         for (PostPurchase late : purchases.leasesPaidAfter(postId, paidAt)) {
+            if (late.paidThroughApple()) {
+                System.err.println("Selling: in-app lease " + late.getId() + " of post " + postId
+                    + " was paid after the exclusive sold. CHECK BY HAND (only Apple can refund it).");
+                continue;
+            }
             refundTooLate(late.getPaymentIntentId(), late.paidByTransfers(), postId, late.getPostTitle(), late.getBuyerUserName(),
                 late.getSellerUserName());
         }
@@ -913,7 +969,8 @@ public class SellingService {
 
     /** Pays everyone whose hold is over, and retries anything that couldn't be paid or taken back before */
     public void payDueShares(Instant now) {
-        for (PostPurchase due : purchases.sharesDue(now.minus(Duration.ofDays(payoutHoldDays)))) {
+        for (PostPurchase due : purchases.sharesDue(now.minus(Duration.ofDays(payoutHoldDays)),
+                now.minus(Duration.ofDays(applePayoutHoldDays)))) {
             try {
                 payShares(due);
             } catch (RuntimeException e) {
@@ -938,7 +995,8 @@ public class SellingService {
             for (SaleShare share : p.getShares()) {
                 if (share.getTransferId() != null || share.getCents() <= 0) continue;
                 try {
-                    if (charge == null) charge = stripe.chargeOf(paymentIntentId);
+                    // In-app sales have no Stripe charge: they're paid from FeatureMe's Stripe balance
+                    if (charge == null && !p.paidThroughApple()) charge = stripe.chargeOf(paymentIntentId);
                     String transfer = stripe.transferShare(paymentIntentId, charge, share.getAccountId(),
                         share.getUserId(), share.getCents(), p.getCurrency(), p.getCreatedAt());
                     purchases.markSharePaid(p.getId(), share.getUserId(), transfer);

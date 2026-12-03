@@ -12,7 +12,7 @@ import { confirmBlock, showActions, showReport } from './Sheets';
 import { count, timeAgo } from '../utils/format';
 
 export function useBuyMode() {
-  const [mode, setMode] = useState('none');
+  const [mode, setMode] = useState({ inApp: false, webLink: false });
   useEffect(() => {
     let live = true;
     getBuyMode().then((m) => { if (live) setMode(m); });
@@ -124,7 +124,7 @@ export default function PostCard({ post, onRemoved }) {
   const author = post.author || {};
   const open = () => router.push(`/post/${post.id}`);
   const genres = (post.genre || []).slice(0, 2);
-  const forSale = buyMode === 'link' && post.saleStatus === 'FOR_SALE';
+  const forSale = (buyMode.inApp || buyMode.webLink) && post.saleStatus === 'FOR_SALE';
 
   return (
     <View style={styles.card}>

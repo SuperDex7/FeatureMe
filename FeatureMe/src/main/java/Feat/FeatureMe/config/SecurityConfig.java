@@ -59,6 +59,7 @@ public class SecurityConfig /*extends WebSecurityConfigurationAdapter*/ {
                 registry.requestMatchers(HttpMethod.GET, "/api/posts/comments/**").permitAll();
                 registry.requestMatchers(HttpMethod.GET, "/api/posts/likes/**").permitAll();
                 registry.requestMatchers(HttpMethod.GET, "/api/purchases/quote/**").permitAll();
+                registry.requestMatchers(HttpMethod.GET, "/api/purchases/apple/quote/**").permitAll();
 
                 // SockJS/STOMP handshake
                 registry.requestMatchers("/ws/**").permitAll();

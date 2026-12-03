@@ -70,6 +70,24 @@ public class AppleSubscriptionService {
     private final Set<String> plusProductIds;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
+    /** In-app licence purchases (consumables): com.featureme.app.licence.<price in cents> */
+    public static final String LICENCE_PRODUCT_PREFIX = "com.featureme.app.licence.";
+
+    /** Handles App Store notifications about licence purchases (refunds); set by AppleLicenceService */
+    public interface LicenceNotifications {
+        Result handle(NotificationTypeV2 type, JWSTransactionDecodedPayload transaction);
+    }
+
+    private LicenceNotifications licenceNotifications;
+
+    public void setLicenceNotifications(LicenceNotifications handler) {
+        this.licenceNotifications = handler;
+    }
+
+    public static boolean isLicenceProduct(String productId) {
+        return productId != null && productId.startsWith(LICENCE_PRODUCT_PREFIX);
+    }
+
     /** The App Store products that are FeatureMe Plus */
     static final Set<String> DEFAULT_PLUS_PRODUCTS = Set.of("com.featureme.app.plus.monthly", "com.featureme.app.plus.yearly");
 
@@ -155,6 +173,12 @@ public class AppleSubscriptionService {
                 throw new RetryLaterException("Couldn't check Apple's certificates right now", e);
             }
             return new Result(Outcome.REJECTED, "Transaction in the notification isn't valid (" + e.getStatus() + ")");
+        }
+
+        if (isLicenceProduct(transaction.getProductId())) {
+            return licenceNotifications == null
+                ? new Result(Outcome.IGNORED, "Licence purchases aren't handled on this server")
+                : licenceNotifications.handle(type, transaction);
         }
 
         String originalTransactionId = transaction.getOriginalTransactionId();
@@ -252,20 +276,8 @@ public class AppleSubscriptionService {
      */
     public PurchaseOutcome applySignedTransaction(String userName, String signedTransaction, long now)
             throws RetryLaterException {
-        JWSTransactionDecodedPayload transaction = null;
-        VerificationException failure = null;
-        for (SignedDataVerifier verifier : verifiers) {
-            try {
-                transaction = verifier.verifyAndDecodeTransaction(signedTransaction);
-                break;
-            } catch (VerificationException e) {
-                if (failure == null || failure.getStatus() == VerificationStatus.INVALID_ENVIRONMENT) failure = e;
-            }
-        }
+        JWSTransactionDecodedPayload transaction = verifyTransaction(signedTransaction);
         if (transaction == null) {
-            if (failure != null && failure.getStatus() == VerificationStatus.RETRYABLE_VERIFICATION_FAILURE) {
-                throw new RetryLaterException("Couldn't check Apple's certificates right now", failure);
-            }
             return PurchaseOutcome.INVALID;
         }
         if (!isPlusProduct(transaction.getProductId()) || transaction.getExpiresDate() == null) {
@@ -277,6 +289,28 @@ public class AppleSubscriptionService {
             return PurchaseOutcome.TAKEN;
         }
         return current ? PurchaseOutcome.ACTIVE : refunded ? PurchaseOutcome.REFUNDED : PurchaseOutcome.EXPIRED;
+    }
+
+    /**
+     * Checks a signed transaction from the app (Apple's certificate chain and
+     * signature, this app's bundle id, production or sandbox).
+     *
+     * @return the transaction, or null if it isn't a genuine one for this app
+     */
+    public JWSTransactionDecodedPayload verifyTransaction(String signedTransaction) throws RetryLaterException {
+        if (signedTransaction == null || signedTransaction.isBlank()) return null;
+        VerificationException failure = null;
+        for (SignedDataVerifier verifier : verifiers) {
+            try {
+                return verifier.verifyAndDecodeTransaction(signedTransaction);
+            } catch (VerificationException e) {
+                if (failure == null || failure.getStatus() == VerificationStatus.INVALID_ENVIRONMENT) failure = e;
+            }
+        }
+        if (failure != null && failure.getStatus() == VerificationStatus.RETRYABLE_VERIFICATION_FAILURE) {
+            throw new RetryLaterException("Couldn't check Apple's certificates right now", failure);
+        }
+        return null;
     }
 
     public enum LinkOutcome { LINKED, TAKEN }
