@@ -175,7 +175,7 @@ function MessagesPage() {
   };
 
   const subscribe = (chatId) => {
-    if (!chatWebSocketService.isWebSocketConnected()) return;
+    // Remembered even while offline: it subscribes when the connection is back
     // Subscribing twice to the same chat would show every message twice
     chatWebSocketService.unsubscribeFromChat(chatId);
     chatWebSocketService.subscribeToChat(chatId, (incoming) => {
@@ -343,7 +343,7 @@ function MessagesPage() {
     const chatId = activeIdRef.current;
     if (!text || !chatId) return;
     if (!chatWebSocketService.isWebSocketConnected()) {
-      setNotice('Connection lost. Refresh the page to reconnect.');
+      setNotice('Reconnecting… Try again in a moment.');
       return;
     }
     chatWebSocketService.sendMessage(chatId, text, me.userName);
@@ -419,7 +419,7 @@ function MessagesPage() {
     const chatId = activeIdRef.current;
     if (!chatId) return;
     if (!chatWebSocketService.isWebSocketConnected()) {
-      setNotice('Connection lost. Refresh the page to reconnect.');
+      setNotice('Reconnecting… Try again in a moment.');
       return;
     }
     chatWebSocketService.addUserToChat(chatId, user.userName, me.userName);
@@ -433,7 +433,7 @@ function MessagesPage() {
     const chatId = activeIdRef.current;
     if (!chatId) return;
     if (!chatWebSocketService.isWebSocketConnected()) {
-      setNotice('Connection lost. Refresh the page to reconnect.');
+      setNotice('Reconnecting… Try again in a moment.');
       setDialog(null);
       return;
     }
