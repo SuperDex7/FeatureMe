@@ -64,7 +64,6 @@ class UserDataIntegrityTest {
         request.setUserName("admin");
         request.setPassword("new");
         request.setBadges(List.of("Verified"));
-        request.setLikedPosts(List.of("x"));
         request.setBio("  new bio  ");
         request.setAbout("");
         request.setSocialMedia(List.of("https://instagram.com/alice", " "));
@@ -189,5 +188,28 @@ class UserDataIntegrityTest {
 
         verify(posts).deletePost("p1");
         verify(posts).deletePost("p2");
+    }
+
+    @Test
+    @DisplayName("liked posts come from the likes themselves, newest first, and only for /user/me")
+    void likedPostsFromLikes() {
+        User stored = new User();
+        stored.setId("u1");
+        stored.setUserName("alice");
+        when(userRepository.findByUserName("alice")).thenReturn(Optional.of(stored));
+        PostLikeRepository likes = mock(PostLikeRepository.class);
+        Feat.FeatureMe.Entity.PostLike newest = new Feat.FeatureMe.Entity.PostLike();
+        newest.setPostId("p2");
+        Feat.FeatureMe.Entity.PostLike older = new Feat.FeatureMe.Entity.PostLike();
+        older.setPostId("p1");
+        when(likes.findPostIdsLikedBy("alice")).thenReturn(List.of(newest, older, newest));
+        UserService service = new UserService(userRepository, mock(UserRelationService.class), mock(PostsRepository.class),
+            mock(DemoRepository.class), likes, mock(PostCommentRepository.class),
+            mock(PostViewRepository.class), mock(PostDownloadRepository.class), mock(UserRelationRepository.class),
+            mock(ChatsRepository.class), mock(PasswordEncoder.class), mock(S3Service.class), mock(NotificationService.class),
+            atomic, mock(PostsService.class));
+
+        assertThat(service.getAUser("alice", true).likedPosts()).containsExactly("p2", "p1");
+        assertThat(service.getAUser("alice").likedPosts()).isNull();
     }
 }

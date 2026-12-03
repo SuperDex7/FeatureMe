@@ -60,11 +60,6 @@ public class AtomicUpdates {
         mongoTemplate.updateFirst(new Query(Criteria.where("_id").is(userId)), update, User.class);
     }
 
-    /** Removes a value from one list on every user that has it (e.g. a deleted post from likedPosts) */
-    public void pullFromAllUsers(String field, String value) {
-        mongoTemplate.updateMulti(new Query(Criteria.where(field).is(value)), new Update().pull(field, value), User.class);
-    }
-
     public void removeFromUserList(String userName, String field, String value) {
         mongoTemplate.updateFirst(user(userName), new Update().pull(field, value), User.class);
     }

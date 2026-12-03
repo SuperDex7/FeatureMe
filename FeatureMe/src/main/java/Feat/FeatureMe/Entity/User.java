@@ -70,8 +70,6 @@ public class User implements UserDetails{
     @Indexed
     private List<String> featuredOn;
     @Indexed
-    private List<String> likedPosts;
-    @Indexed
     private List<String> posts;
     @Indexed
     private List<String> chats;
@@ -98,7 +96,6 @@ public class User implements UserDetails{
                 List<String> badges,
                 List<String> demo,
                 List<String> featuredOn,
-                List<String> likedPosts,
                 List<String> posts,
                 List<String> chats,
                 List<NotificationsDTO> notifications,
@@ -117,7 +114,6 @@ public class User implements UserDetails{
         this.badges = badges;
         this.demo = demo;
         this.featuredOn = featuredOn;   
-        this.likedPosts = likedPosts;
         this.posts = posts;
         this.chats = chats;
         this.notifications = notifications;
@@ -304,13 +300,6 @@ public class User implements UserDetails{
         this.featuredOn = featuredOn;
     }
 
-    public List<String> getLikedPosts() {
-        return likedPosts;
-    }
-
-    public void setLikedPosts(List<String> likedPosts) {
-        this.likedPosts = likedPosts;
-    }
 
     public List<String> getPosts() {
         return posts;

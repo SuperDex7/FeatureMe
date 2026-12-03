@@ -57,10 +57,9 @@ class DataReconciliationTest {
     }
 
     @Test
-    @DisplayName("follower counts come from active follows, liked lists from likes, and the comments copy is removed")
+    @DisplayName("follower counts come from active follows, and the old liked-posts and comments copies are removed")
     void fixesUsers() {
         aggregateReturns("user_relations", List.of(new Document("_id", "alice").append("n", 3)));
-        aggregateReturns("post_likes", List.of(new Document("_id", "alice").append("postIds", List.of("p1", "p2", "p1"))));
         when(mongo.find(any(Query.class), eq(Document.class), eq("user"))).thenReturn(List.of(
             new Document("_id", new ObjectId()).append("userName", "alice").append("followersCount", 0).append("followingCount", 3)
                 .append("likedPosts", List.of("p9")).append("comments", List.of())));
@@ -71,7 +70,8 @@ class DataReconciliationTest {
         ArgumentCaptor<Update> update = ArgumentCaptor.forClass(Update.class);
         verify(bulk).updateOne(any(Query.class), update.capture());
         String json = update.getValue().getUpdateObject().toJson();
-        assertThat(json).contains("\"followersCount\": 3").contains("\"likedPosts\": [\"p1\", \"p2\"]").contains("$unset");
+        assertThat(json).contains("\"followersCount\": 3")
+            .contains("\"$unset\": {\"likedPosts\": 1, \"comments\": 1}");
     }
 
     @Test

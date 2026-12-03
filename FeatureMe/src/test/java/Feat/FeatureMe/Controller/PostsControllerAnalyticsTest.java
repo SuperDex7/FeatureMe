@@ -192,7 +192,6 @@ class PostsControllerAnalyticsTest {
     @DisplayName("liked posts are your own")
     void likedIsMine() throws Exception {
         User bob = user("bob", "bob-id");
-        bob.setLikedPosts(List.of("l1", "l2"));
         when(userService.findByUsernameOrEmail("bob@example.com")).thenReturn(Optional.of(bob));
         when(postsService.getLikedPosts(anyString(), anyInt(), anyInt())).thenReturn(new PagedModel<>(new PageImpl<PostsDTO>(List.of())));
 

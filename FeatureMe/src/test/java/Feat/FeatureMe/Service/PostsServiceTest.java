@@ -208,7 +208,6 @@ class PostsServiceTest {
         // Nothing about the post is left behind
         verify(postDownloadRepository).deleteByPostId("post123");
         verify(notificationService).removeAllAbout("post123");
-        verify(atomicUpdates).pullFromAllUsers("likedPosts", "post123");
         verify(sellingService).postDeleted(mockPost);
     }
 
@@ -339,7 +338,8 @@ class PostsServiceTest {
         postsService.addLike("post123", "liker");
 
         verify(atomicUpdates).setPost("post123", "totalLikes", 7);
-        verify(atomicUpdates).addToUserList("liker", "likedPosts", "post123");
+        // Likes live only in post_likes; users don't keep a copy
+        verify(atomicUpdates, never()).addToUserList(anyString(), eq("likedPosts"), anyString());
         verify(postsRepository, never()).save(any());
         verify(userRepository, never()).save(any());
     }

@@ -37,6 +37,13 @@ public interface PostLikeRepository extends MongoRepository<PostLike, String> {
     // Get likes by specific user (for user analytics)
     Page<PostLike> findByUserNameOrderByLikedAtDesc(String userName, Pageable pageable);
     
+    // Your liked posts' ids, newest like first (only postId is read)
+    @org.springframework.data.mongodb.repository.Query(value = "{ 'userName': ?0 }", fields = "{ 'postId': 1 }", sort = "{ 'likedAt': -1 }")
+    List<PostLike> findPostIdsLikedBy(String userName);
+
+    // Every like by one user (their account was deleted)
+    long deleteByUserName(String userName);
+
     // Delete a specific like (for unlike functionality)
     void deleteByPostIdAndUserName(String postId, String userName);
     

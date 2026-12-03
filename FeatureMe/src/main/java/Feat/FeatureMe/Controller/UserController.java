@@ -623,7 +623,7 @@ public class UserController {
             // The restore purchases flow calls /payment/validate-receipt which updates the user's role
             // For automatic real-time updates, implement Apple Server-to-Server Notifications (webhooks)
             
-            UserDTO userDTO = userService.getAUser(user.getUserName());
+            UserDTO userDTO = userService.getAUser(user.getUserName(), true);
             return ResponseEntity.ok(userDTO);
         } catch (Exception e) {
             System.err.println("Error retrieving current user: " + e.getMessage());

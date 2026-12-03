@@ -183,8 +183,6 @@ public class MongoIndexConfig implements CommandLineRunner {
             indexOps.ensureIndex(new Index().on("featuredOn", org.springframework.data.domain.Sort.Direction.ASC)
                                             .named("featured_on_idx"));
             
-            indexOps.ensureIndex(new Index().on("likedPosts", org.springframework.data.domain.Sort.Direction.ASC)
-                                            .named("liked_posts_idx"));
             
             indexOps.ensureIndex(new Index().on("posts", org.springframework.data.domain.Sort.Direction.ASC)
                                             .named("user_posts_idx"));
@@ -521,6 +519,8 @@ public class MongoIndexConfig implements CommandLineRunner {
             { "post_downloads", "download_ttl_idx" },
             { "chat_messages", "message_ttl_idx" },
             { "demos", "demo_ttl_idx" },
+            // Not a TTL: indexed user.likedPosts, which is no longer stored
+            { "user", "liked_posts_idx" },
         };
         for (String[] entry : legacy) {
             try {

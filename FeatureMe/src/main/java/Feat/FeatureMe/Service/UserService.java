@@ -174,13 +174,8 @@ public class UserService {
                 Collections.reverse(sortedFeaturedOn);
             }
             
-            // Sort likedPosts by ID (assuming newer likes have higher IDs)
-            // Reverse to show newest likes first (since we add to the end)
-            List<String> sortedLikedPosts = u.getLikedPosts();
-            if (sortedLikedPosts != null) {
-                sortedLikedPosts = new ArrayList<>(sortedLikedPosts);
-                Collections.reverse(sortedLikedPosts);
-            }
+            // Likes are private: only /user/me lists them
+            List<String> sortedLikedPosts = null;
             
             // Sort comments by time in descending order (newest first)
             List<CommentedOnDTO> sortedComments = u.getComments();
@@ -237,12 +232,8 @@ public class UserService {
             Collections.reverse(sortedFeaturedOn);
         }
         
-        // Sort likedPosts by ID (assuming newer likes have higher IDs)
-        List<String> sortedLikedPosts = user.getLikedPosts();
-        if (sortedLikedPosts != null) {
-            sortedLikedPosts = new ArrayList<>(sortedLikedPosts);
-            Collections.reverse(sortedLikedPosts);
-        }
+        // Likes are private: only /user/me lists them
+        List<String> sortedLikedPosts = null;
         
         // Sort comments by time in descending order (newest first)
         List<CommentedOnDTO> sortedComments = user.getComments();
@@ -371,12 +362,8 @@ public class UserService {
         postsRepository.removeUserFromAllPostsFeatures(userName);
         postsRepository.removeUserFromAllSplits(id);
         
-        // 6. Remove user from liked posts (clean up likes by this user)
-        if (user.getLikedPosts() != null && !user.getLikedPosts().isEmpty()) {
-            for (String likedPostId : user.getLikedPosts()) {
-                postLikeRepository.deleteByPostIdAndUserName(likedPostId, userName);
-            }
-        }
+        // 6. Remove the user's likes (post like counts are recounted at startup)
+        postLikeRepository.deleteByUserName(userName);
         
         // 7. Delete user relations (follow relationships)
         userRelationRepository.deleteByFollowerUserNameOrFollowingUserName(userName, userName);
@@ -455,7 +442,22 @@ public class UserService {
             .authorities(user.getRole() != null ? user.getRole() : "USER")
             .build();
     }
+    /** Your liked posts, newest first, from post_likes (the one place likes are kept) */
+    public List<String> likedPostIds(String userName) {
+        java.util.LinkedHashSet<String> ids = new java.util.LinkedHashSet<>();
+        for (Feat.FeatureMe.Entity.PostLike like : postLikeRepository.findPostIdsLikedBy(userName)) {
+            ids.add(like.getPostId());
+        }
+        return new ArrayList<>(ids);
+    }
+
+    /** A user without their liked posts (they're private) */
     public UserDTO getAUser(String userName) {
+        return getAUser(userName, false);
+    }
+
+    /** withLikes: also list their liked posts (only for /user/me) */
+    public UserDTO getAUser(String userName, boolean withLikes) {
         User user = userRepository.findByUserName(userName)
         .orElseThrow(() -> new IllegalArgumentException("User not found"));
         
@@ -476,12 +478,8 @@ public class UserService {
             Collections.reverse(sortedFeaturedOn);
         }
         
-        // Sort likedPosts by ID (assuming newer likes have higher IDs)
-        List<String> sortedLikedPosts = user.getLikedPosts();
-        if (sortedLikedPosts != null) {
-            sortedLikedPosts = new ArrayList<>(sortedLikedPosts);
-            Collections.reverse(sortedLikedPosts);
-        }
+        // Read from post_likes, newest first (users no longer keep a copy)
+        List<String> sortedLikedPosts = withLikes ? likedPostIds(userName) : null;
         
         // Sort comments by time in descending order (newest first)
         List<CommentedOnDTO> sortedComments = user.getComments();

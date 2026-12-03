@@ -492,7 +492,6 @@ public class PostsService {
         postViewService.deleteViewsForPost(id);
 
         postDownloadRepository.deleteByPostId(id);
-        atomicUpdates.pullFromAllUsers("likedPosts", id);
 
         // For sale: close unpaid checkouts, and delete the paid files unless someone owns a licence
         sellingService.postDeleted(post);
@@ -575,12 +574,10 @@ public class PostsService {
         foundPost.setTotalLikes(totalLikes);
 
         if (isLiked) {
-            atomicUpdates.addToUserList(userName, "likedPosts", id);
             if (author != null && !author.getUserName().equals(userName)) {
                 notificationService.notify(author.getUserName(), id, userName, "Liked Your Post!", NotificationsDTO.NotiType.POST);
             }
         } else {
-            atomicUpdates.removeFromUserList(userName, "likedPosts", id);
             if (author != null) {
                 notificationService.removeMatching(author.getUserName(), id, userName, "Liked Your Post!");
             }

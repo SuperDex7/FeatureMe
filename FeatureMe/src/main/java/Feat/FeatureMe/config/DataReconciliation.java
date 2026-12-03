@@ -3,18 +3,15 @@ package Feat.FeatureMe.config;
 import static org.springframework.data.mongodb.core.aggregation.Aggregation.group;
 import static org.springframework.data.mongodb.core.aggregation.Aggregation.match;
 import static org.springframework.data.mongodb.core.aggregation.Aggregation.newAggregation;
-import static org.springframework.data.mongodb.core.aggregation.Aggregation.sort;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 
 import org.bson.Document;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.core.annotation.Order;
-import org.springframework.data.domain.Sort;
 import org.springframework.data.mongodb.core.BulkOperations;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.aggregation.Aggregation;
@@ -32,7 +29,7 @@ import org.springframework.stereotype.Component;
  *   post_comments and post_downloads (totalViews is left alone: older view
  *   records were deleted by a TTL index, so the counter is the better number)
  * - user.followersCount / followingCount from active follows in user_relations
- * - user.likedPosts rebuilt from post_likes, oldest like first (as before)
+ * - user.likedPosts removed (an old copy of post_likes; likes are read from there)
  * - user.comments removed (an unused copy of post_comments)
  *
  * Runs before the web server takes requests; only writes documents whose
@@ -104,23 +101,6 @@ public class DataReconciliation implements SmartInitializingSingleton {
         Map<String, Integer> followers = countBy("user_relations", "followingUserName", activeFollows);
         Map<String, Integer> following = countBy("user_relations", "followerUserName", activeFollows);
 
-        // Liked post ids per user, oldest like first (new likes are appended)
-        Aggregation likedAgg = newAggregation(
-            sort(Sort.Direction.ASC, "likedAt"),
-            group("userName").push("postId").as("postIds"));
-        Map<String, List<String>> liked = new HashMap<>();
-        for (Document row : mongoTemplate.aggregate(likedAgg, "post_likes", Document.class)) {
-            if (row.get("_id") == null) continue;
-            @SuppressWarnings("unchecked")
-            List<Object> ids = (List<Object>) row.get("postIds");
-            List<String> unique = new ArrayList<>();
-            for (Object id : ids) {
-                String s = String.valueOf(id);
-                if (!unique.contains(s)) unique.add(s);
-            }
-            liked.put(String.valueOf(row.get("_id")), unique);
-        }
-
         Query all = new Query();
         all.fields().include("_id").include("userName").include("followersCount").include("followingCount")
             .include("likedPosts").include("comments");
@@ -133,14 +113,11 @@ public class DataReconciliation implements SmartInitializingSingleton {
             boolean differs = false;
             differs |= setIfDifferent(update, user, "followersCount", followers.getOrDefault(name, 0));
             differs |= setIfDifferent(update, user, "followingCount", following.getOrDefault(name, 0));
-            List<String> likedIds = liked.getOrDefault(name, List.of());
-            if (!Objects.equals(asStrings(user.get("likedPosts")), likedIds)) {
-                update.set("likedPosts", likedIds);
-                differs = true;
-            }
-            if (user.containsKey("comments")) {
-                update.unset("comments");
-                differs = true;
+            for (String copy : new String[] { "likedPosts", "comments" }) {
+                if (user.containsKey(copy)) {
+                    update.unset(copy);
+                    differs = true;
+                }
             }
             if (differs) {
                 bulk.updateOne(new Query(Criteria.where("_id").is(user.get("_id"))), update);
@@ -159,11 +136,5 @@ public class DataReconciliation implements SmartInitializingSingleton {
             return true;
         }
         return false;
-    }
-
-    private static List<String> asStrings(Object list) {
-        List<String> out = new ArrayList<>();
-        if (list instanceof List<?> l) for (Object o : l) out.add(String.valueOf(o));
-        return out;
     }
 }
