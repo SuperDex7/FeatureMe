@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Artwork, Badge, Icon, Notice } from './ui/kit';
-import { colors, radius, type } from '../theme';
+import { colors, radius, type, fonts } from '../theme';
 import { useAudio } from '../contexts/AudioContext';
 import { timedOutUntil, useSession } from '../services/session';
 import { untilText } from '../utils/format';
@@ -153,7 +153,7 @@ const styles = StyleSheet.create({
   fill: { height: 2, borderRadius: 1, backgroundColor: colors.accent },
   bar: { flexDirection: 'row', backgroundColor: colors.bar, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: 4, paddingHorizontal: 4 },
   tab: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 3, minHeight: 50 },
-  tabText: { fontSize: 11, fontWeight: '500', color: colors.muted },
+  tabText: { fontSize: 11, fontWeight: '500', color: colors.muted, fontFamily: fonts.w500 },
   create: { width: 48, height: 34, borderRadius: radius.md, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
   bell: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
 });

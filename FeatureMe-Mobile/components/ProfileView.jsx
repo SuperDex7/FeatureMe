@@ -10,7 +10,7 @@ import PostCard from './PostCard';
 import { FollowButton, PlusMark } from './People';
 import { TimeoutNotice } from './Chrome';
 import { confirmBlock, doUnblock, showActions, showReport } from './Sheets';
-import { colors, radius, space, type } from '../theme';
+import { colors, radius, space, type, fonts } from '../theme';
 import { useAudio } from '../contexts/AudioContext';
 import { createDemo, deleteDemo, demoTrack, getDemos, getPostsByUser, getPostsFeaturing, getRelationship, getUser } from '../services/content';
 import { directChatWith } from '../services/chats';
@@ -371,7 +371,7 @@ const styles = StyleSheet.create({
   avatar: { marginTop: -44, borderWidth: 4, borderColor: colors.bg, width: 96, height: 96, borderRadius: 48 },
   stats: { flexDirection: 'row', marginTop: space[4], paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   stat: { flex: 1, alignItems: 'center', gap: 2, minHeight: 44, justifyContent: 'center' },
-  statValue: { color: colors.text, fontSize: 18, fontWeight: '700' },
+  statValue: { color: colors.text, fontSize: 18, fontWeight: '700', fontFamily: fonts.w700 },
   actions: { flexDirection: 'row', gap: 8, marginTop: space[4] },
   demo: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 10, backgroundColor: colors.surface, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border },
   demoPlay: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.text, alignItems: 'center', justifyContent: 'center' },

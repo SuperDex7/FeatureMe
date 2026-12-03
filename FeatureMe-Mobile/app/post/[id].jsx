@@ -9,7 +9,7 @@ import { Artwork, Avatar, Button, Card, Chip, EmptyState, Icon, IconButton, Load
 import { FeatLine, LikeButton, PlayButton, openPostMenu, sharePost, useBuyMode } from '../../components/PostCard';
 import { PlusMark } from '../../components/People';
 import { confirmBlock, showActions, showReport } from '../../components/Sheets';
-import { colors, radius, space, type } from '../../theme';
+import { colors, radius, space, type, fonts } from '../../theme';
 import api, { errorMessage } from '../../services/api';
 import { addComment, checkLiked, deleteComment, formatCents, getComments, getListing, getPost, trackDownload } from '../../services/content';
 import { openWebCheckout } from '../../services/buying';
@@ -123,7 +123,7 @@ function Details({ post, isOwner, me, authorBlocked, commentCount }) {
           {author.role === 'USERPLUS' ? <PlusMark /> : null}
           <Text style={type.small}>· {timeAgo(post.time)}</Text>
         </Pressable>
-        <FeatLine features={post.features} style={{ fontSize: 14 }} />
+        <FeatLine features={post.features} style={{ fontSize: 14, fontFamily: fonts.w400 }} />
       </View>
 
       {authorBlocked ? (
@@ -277,7 +277,7 @@ function Insights({ post, isPlus }) {
 function Insight({ value, label }) {
   return (
     <View style={{ flex: 1, alignItems: 'center', gap: 2 }}>
-      <Text style={{ color: colors.text, fontSize: 18, fontWeight: '700' }}>{count(value)}</Text>
+      <Text style={{ color: colors.text, fontSize: 18, fontWeight: '700', fontFamily: fonts.w700 }}>{count(value)}</Text>
       <Text style={type.tiny}>{label}</Text>
     </View>
   );
@@ -379,19 +379,19 @@ function Composer({ postId, me, bottom, onPosted }) {
 }
 
 const styles = StyleSheet.create({
-  artTitle: { color: 'rgba(255,255,255,0.92)', fontSize: 28, fontWeight: '800', letterSpacing: -0.5 },
+  artTitle: { color: 'rgba(255,255,255,0.92)', fontSize: 28, fontWeight: '800', letterSpacing: -0.5, fontFamily: fonts.display },
   by: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40 },
   statsRow: { flexDirection: 'row', alignItems: 'center', marginHorizontal: -10, borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   stat: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, minHeight: 44 },
-  statText: { color: colors.text2, fontSize: 13, fontWeight: '500' },
+  statText: { color: colors.text2, fontSize: 13, fontWeight: '500', fontFamily: fonts.w500 },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   tier: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: radius.md, borderWidth: 1, borderColor: colors.borderStrong, backgroundColor: colors.surface2 },
-  price: { color: colors.premium, fontSize: 16, fontWeight: '700' },
+  price: { color: colors.premium, fontSize: 16, fontWeight: '700', fontFamily: fonts.w700 },
   listener: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 40 },
   upsell: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: radius.md, backgroundColor: colors.premiumSoft },
   comment: { flexDirection: 'row', gap: 10, paddingHorizontal: space[4], paddingVertical: 10 },
   commentMore: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', marginTop: -6 },
   composer: { flexDirection: 'row', alignItems: 'flex-end', gap: 10, paddingHorizontal: space[4], paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, backgroundColor: colors.bar },
-  input: { flex: 1, maxHeight: 110, minHeight: 40, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 10, borderRadius: 20, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.borderStrong, color: colors.text, fontSize: 15 },
+  input: { flex: 1, maxHeight: 110, minHeight: 40, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 10, borderRadius: 20, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.borderStrong, color: colors.text, fontSize: 15, fontFamily: fonts.w400 },
   send: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
 });

@@ -5,7 +5,7 @@ import { Feather, Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
-import { brandGradient, colors, radius, space, touch, type } from '../../theme';
+import { brandGradient, colors, radius, space, touch, type, fonts } from '../../theme';
 
 /** Feather icons; set="ion" for the few that need a filled version (e.g. a liked heart) */
 export function Icon({ name, size = 20, color = colors.text, style, set }) {
@@ -35,7 +35,7 @@ export function Button({ title, onPress, variant = 'primary', icon, loading, dis
       {loading ? <ActivityIndicator color={v.text} /> : (
         <>
           {icon ? <Icon name={icon} size={18} color={v.text} /> : null}
-          {title ? <Text style={[styles.buttonText, size === 'sm' && { fontSize: 13 }, { color: v.text }]} numberOfLines={1}>{title}</Text> : null}
+          {title ? <Text style={[styles.buttonText, size === 'sm' && { fontSize: 13, fontFamily: fonts.w400 }, { color: v.text }]} numberOfLines={1}>{title}</Text> : null}
         </>
       )}
     </Pressable>
@@ -90,7 +90,7 @@ export function Avatar({ uri, name, size = 40, style }) {
   }
   return (
     <View style={[box, styles.avatarFallback, style]}>
-      <Text style={{ color: colors.accentLight, fontWeight: '700', fontSize: size * 0.4 }}>{letter}</Text>
+      <Text style={{ color: colors.accentLight, fontWeight: '700', fontSize: size * 0.4, fontFamily: fonts.w700 }}>{letter}</Text>
     </View>
   );
 }
@@ -208,7 +208,7 @@ export function Segmented({ options, value, onChange, style }) {
             accessibilityLabel={o.count ? `${o.label}, ${o.count}` : o.label}
             style={[styles.segment, on && styles.segmentOn]}
           >
-            <Text style={[styles.segmentText, on && { color: colors.text, fontWeight: '600' }]}>{o.label}</Text>
+            <Text style={[styles.segmentText, on && { color: colors.text, fontWeight: '600', fontFamily: fonts.w600 }]}>{o.label}</Text>
             {o.count ? <Badge count={o.count} tone={on ? 'accent' : 'neutral'} style={{ position: 'relative', top: 0, right: 0 }} /> : null}
           </Pressable>
         );
@@ -223,7 +223,7 @@ export function ScreenHeader({ title, onBack, right, subtitle, border = true }) 
     <View style={[styles.header, border && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }]}>
       <IconButton icon="chevron-left" label="Back" plain iconSize={26} onPress={onBack || (() => (router.canGoBack() ? router.back() : router.replace('/feed')))} />
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Text style={[type.heading, { fontSize: 17 }]} numberOfLines={1} accessibilityRole="header">{title}</Text>
+        <Text style={[type.heading, { fontSize: 17, fontFamily: fonts.w400 }]} numberOfLines={1} accessibilityRole="header">{title}</Text>
         {subtitle ? <Text style={type.tiny} numberOfLines={1}>{subtitle}</Text> : null}
       </View>
       {right || <View style={{ width: touch }} />}
@@ -236,7 +236,7 @@ export function Row({ icon, label, detail, onPress, danger, last, right }) {
   return (
     <Pressable onPress={onPress} accessibilityRole="button" style={(s) => [styles.row, !last && styles.rowBorder, pressedStyle(s)]}>
       {icon ? <Icon name={icon} size={20} color={danger ? colors.danger : colors.text2} /> : null}
-      <Text style={[type.bodyStrong, { flex: 1, fontWeight: '500' }, danger && { color: colors.danger }]}>{label}</Text>
+      <Text style={[type.bodyStrong, { flex: 1, fontWeight: '500', fontFamily: fonts.w500 }, danger && { color: colors.danger }]}>{label}</Text>
       {detail ? <Text style={type.small}>{detail}</Text> : null}
       {right !== undefined ? right : (onPress && !danger ? <Icon name="chevron-right" size={18} color={colors.muted} /> : null)}
     </Pressable>
@@ -255,7 +255,7 @@ export const styles = StyleSheet.create({
   },
   buttonLg: { minHeight: 52 },
   buttonSm: { minHeight: 36, paddingHorizontal: 12 },
-  buttonText: { fontSize: 15, fontWeight: '700' },
+  buttonText: { fontSize: 15, fontWeight: '700', fontFamily: fonts.w700 },
   off: { opacity: 0.5 },
   iconButton: {
     borderRadius: radius.pill,
@@ -276,7 +276,7 @@ export const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  badgeText: { color: colors.accentInk, fontSize: 11, fontWeight: '700' },
+  badgeText: { color: colors.accentInk, fontSize: 11, fontWeight: '700', fontFamily: fonts.w700 },
   avatarFallback: { backgroundColor: colors.surface3, alignItems: 'center', justifyContent: 'center' },
   chip: {
     minHeight: 32,
@@ -290,9 +290,9 @@ export const styles = StyleSheet.create({
   },
   chipTap: { minHeight: 36, paddingHorizontal: 14 },
   chipOn: { backgroundColor: colors.text, borderColor: colors.text },
-  chipText: { color: colors.text2, fontSize: 13, fontWeight: '500' },
-  chipTextOn: { color: colors.bg, fontWeight: '600' },
-  fieldLabel: { fontSize: 13, fontWeight: '600', color: colors.text2 },
+  chipText: { color: colors.text2, fontSize: 13, fontWeight: '500', fontFamily: fonts.w500 },
+  chipTextOn: { color: colors.bg, fontWeight: '600', fontFamily: fonts.w600 },
+  fieldLabel: { fontSize: 13, fontWeight: '600', color: colors.text2, fontFamily: fonts.w600 },
   input: {
     minHeight: 48,
     borderRadius: radius.md,
@@ -304,8 +304,8 @@ export const styles = StyleSheet.create({
     paddingHorizontal: 14,
   },
   inputMulti: { alignItems: 'flex-start', paddingVertical: 12 },
-  inputText: { flex: 1, color: colors.text, fontSize: 16, minHeight: 46, paddingVertical: 0 },
-  fieldError: { fontSize: 13, color: colors.danger },
+  inputText: { flex: 1, color: colors.text, fontSize: 16, minHeight: 46, paddingVertical: 0, fontFamily: fonts.w400 },
+  fieldError: { fontSize: 13, color: colors.danger, fontFamily: fonts.w400 },
   card: { backgroundColor: colors.surface, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space[6] },
   empty: { alignItems: 'center', gap: 8, paddingVertical: space[10], paddingHorizontal: space[6] },
@@ -314,7 +314,7 @@ export const styles = StyleSheet.create({
   segmented: { flexDirection: 'row', gap: 4, padding: 4, backgroundColor: colors.surface, borderRadius: 12 },
   segment: { flex: 1, minHeight: 40, borderRadius: 9, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   segmentOn: { backgroundColor: colors.surface3 },
-  segmentText: { color: colors.text2, fontSize: 14, fontWeight: '500' },
+  segmentText: { color: colors.text2, fontSize: 14, fontWeight: '500', fontFamily: fonts.w500 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 6, paddingBottom: 6, minHeight: 52 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 52, paddingHorizontal: space[4] },
   rowBorder: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },

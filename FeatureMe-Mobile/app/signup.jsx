@@ -6,7 +6,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { Image } from 'expo-image';
 import AuthLayout, { PasswordToggle } from '../components/AuthLayout';
 import { Avatar, Button, Field, Icon, Notice } from '../components/ui/kit';
-import { colors, type } from '../theme';
+import { colors, type, fonts } from '../theme';
 import api, { errorMessage } from '../services/api';
 import { logIn } from '../services/session';
 
@@ -157,7 +157,7 @@ export default function Signup() {
   const footer = (
     <Text style={[type.small, { textAlign: 'center', marginTop: 16 }]}>
       Already have an account?{' '}
-      <Text style={{ color: colors.accentText, fontWeight: '600' }} onPress={() => router.replace('/login')} accessibilityRole="link">Log in</Text>
+      <Text style={{ color: colors.accentText, fontWeight: '600', fontFamily: fonts.w600 }} onPress={() => router.replace('/login')} accessibilityRole="link">Log in</Text>
     </Text>
   );
   const messages = (
@@ -185,7 +185,7 @@ export default function Signup() {
     return (
       <AuthLayout title="Check your email" subtitle={`We sent a 6-digit code to ${email.trim()}.`} footer={footer} onBack={back(1)}>
         {progress}
-        <Field label="Code" value={code} onChangeText={(v) => setCode(v.replace(/\D/g, '').slice(0, 6))} keyboardType="number-pad" autoComplete="one-time-code" textContentType="oneTimeCode" maxLength={6} onSubmitEditing={step2} inputStyle={{ letterSpacing: 6, fontSize: 22 }} />
+        <Field label="Code" value={code} onChangeText={(v) => setCode(v.replace(/\D/g, '').slice(0, 6))} keyboardType="number-pad" autoComplete="one-time-code" textContentType="oneTimeCode" maxLength={6} onSubmitEditing={step2} inputStyle={{ letterSpacing: 6, fontSize: 22, fontFamily: fonts.w400 }} />
         {messages}
         <Button title="Continue" size="lg" onPress={step2} loading={busy} />
         <Button title={resendIn > 0 ? `Resend code in ${resendIn}s` : 'Resend code'} variant="ghost" onPress={resend} disabled={resendIn > 0 || busy} />

@@ -5,7 +5,7 @@ import { Redirect, router } from 'expo-router';
 import { Image } from 'expo-image';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Artwork, Button, Icon } from '../components/ui/kit';
-import { colors, space, type } from '../theme';
+import { colors, space, type, fonts } from '../theme';
 import { openPrivacy, openTerms } from '../utils/links';
 import { useSession } from '../services/session';
 
@@ -27,8 +27,8 @@ export default function Welcome() {
         </View>
       </Artwork>
       <View style={styles.body}>
-        <Text style={[type.display, { fontSize: 32 }]} accessibilityRole="header">Make music together.</Text>
-        <Text style={[type.body, { fontSize: 16 }]}>FeatureMe is where musicians share tracks and feature on each other's.</Text>
+        <Text style={[type.display, { fontSize: 32, fontFamily: fonts.w400 }]} accessibilityRole="header">Make music together.</Text>
+        <Text style={[type.body, { fontSize: 16, fontFamily: fonts.w400 }]}>FeatureMe is where musicians share tracks and feature on each other's.</Text>
         <View style={{ gap: 12, marginTop: 4 }}>
           {POINTS.map((p) => (
             <View key={p.icon} style={styles.point}>

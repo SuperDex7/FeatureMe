@@ -4,7 +4,7 @@ import React, { useState, useSyncExternalStore } from 'react';
 import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Field, Icon, Notice } from './ui/kit';
-import { colors, radius, space, type } from '../theme';
+import { colors, radius, space, type, fonts } from '../theme';
 import { REPORT_REASONS, sendReport } from '../services/content';
 import { blockUser, unblockUser } from '../services/session';
 import { errorMessage } from '../services/api';
@@ -106,7 +106,7 @@ function ActionsSheet({ title, actions }) {
           ))}
         </View>
         <Pressable onPress={close} accessibilityRole="button" style={({ pressed }) => [styles.cancel, pressed && { opacity: 0.7 }]}>
-          <Text style={[styles.actionText, { fontWeight: '600' }]}>Cancel</Text>
+          <Text style={[styles.actionText, { fontWeight: '600', fontFamily: fonts.w600 }]}>Cancel</Text>
         </Pressable>
       </View>
     </Backdrop>
@@ -198,7 +198,7 @@ const styles = StyleSheet.create({
   groupTitle: { textAlign: 'center', paddingVertical: 12, paddingHorizontal: 16 },
   action: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 54, paddingHorizontal: 18 },
   actionBorder: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
-  actionText: { color: colors.text, fontSize: 16, fontWeight: '500' },
+  actionText: { color: colors.text, fontSize: 16, fontWeight: '500', fontFamily: fonts.w500 },
   cancel: { minHeight: 54, borderRadius: radius.lg, backgroundColor: colors.surface2, borderWidth: 1, borderColor: colors.borderStrong, alignItems: 'center', justifyContent: 'center' },
   panel: {
     backgroundColor: colors.bar,

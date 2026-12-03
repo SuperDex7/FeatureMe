@@ -6,7 +6,7 @@ import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Artwork, Avatar, Button, Field, Icon, IconButton, Notice, realImage } from '../components/ui/kit';
-import { colors, radius, space, type } from '../theme';
+import { colors, radius, space, type, fonts } from '../theme';
 import { errorMessage } from '../services/api';
 import { updateProfile } from '../services/content';
 import { refreshMe, useSession } from '../services/session';
@@ -145,11 +145,11 @@ const styles = StyleSheet.create({
   top: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 6, paddingRight: space[4], minHeight: 52, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   banner: { width: '100%', height: 130 },
   bannerEdit: { position: 'absolute', right: 12, bottom: 10, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14, backgroundColor: 'rgba(0,0,0,0.55)' },
-  editText: { color: colors.text, fontSize: 12, fontWeight: '600' },
+  editText: { color: colors.text, fontSize: 12, fontWeight: '600', fontFamily: fonts.w600 },
   avatarWrap: { alignSelf: 'center', marginTop: -44, width: 88, height: 88, borderRadius: 44, borderWidth: 3, borderColor: colors.bg },
   avatarImg: { width: 82, height: 82, borderRadius: 41 },
   camera: { position: 'absolute', right: -4, bottom: -4, width: 28, height: 28, borderRadius: 14, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: colors.bg },
   form: { padding: space[4], gap: space[5] },
-  label: { fontSize: 13, fontWeight: '600', color: colors.text2 },
+  label: { fontSize: 13, fontWeight: '600', color: colors.text2, fontFamily: fonts.w600 },
   upsell: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
 });

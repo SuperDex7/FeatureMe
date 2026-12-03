@@ -2,6 +2,9 @@ import React, { useEffect } from 'react';
 import { View } from 'react-native';
 import { Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
+import { useFonts } from 'expo-font';
+import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, Inter_800ExtraBold } from '@expo-google-fonts/inter';
+import { SpaceGrotesk_600SemiBold, SpaceGrotesk_700Bold } from '@expo-google-fonts/space-grotesk';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -15,18 +18,24 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 
 export default function RootLayout() {
   const { status } = useSession();
+  const [fontsLoaded, fontError] = useFonts({
+    Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, Inter_800ExtraBold,
+    SpaceGrotesk_600SemiBold, SpaceGrotesk_700Bold,
+  });
+  // If a font fails to load, carry on with the system font rather than a stuck splash screen
+  const ready = status !== 'loading' && (fontsLoaded || Boolean(fontError));
 
   useEffect(() => {
     restoreSession().catch(() => {});
   }, []);
 
   useEffect(() => {
-    if (status !== 'loading') SplashScreen.hideAsync().catch(() => {});
-  }, [status]);
+    if (ready) SplashScreen.hideAsync().catch(() => {});
+  }, [ready]);
 
   // While a saved login is checked the splash screen stays up. The navigator waits too,
   // so a link that opened the app (featureme.co/post/...) lands on the right screen.
-  if (status === 'loading') return <View style={{ flex: 1, backgroundColor: colors.bg }} />;
+  if (!ready) return <View style={{ flex: 1, backgroundColor: colors.bg }} />;
   const loggedIn = status === 'in';
   const modal = { presentation: 'modal' };
 

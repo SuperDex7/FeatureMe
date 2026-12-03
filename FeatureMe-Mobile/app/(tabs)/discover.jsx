@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Artwork, Button, Chip, EmptyState, Icon, Loading, Segmented } from '../../components/ui/kit';
 import { FeatLine, PlayButton, TrackRow } from '../../components/PostCard';
 import { FollowButton, UserRow } from '../../components/People';
-import { colors, radius, space, type } from '../../theme';
+import { colors, radius, space, type, fonts } from '../../theme';
 import api from '../../services/api';
 import { getSuggestions, getTrending, searchPeople, searchPosts } from '../../services/content';
 import { useBlocked } from '../../services/session';
@@ -214,10 +214,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.borderStrong,
   },
-  searchInput: { flex: 1, color: colors.text, fontSize: 16, minHeight: 44 },
+  searchInput: { flex: 1, color: colors.text, fontSize: 16, minHeight: 44, fontFamily: fonts.w400 },
   genres: { gap: 8, paddingHorizontal: space[4], paddingVertical: 12 },
   spot: { width: 260, height: 170 },
   spotInner: { flex: 1, justifyContent: 'flex-end', padding: 14, paddingRight: 70 },
-  spotTitle: { color: '#fff', fontSize: 20, fontWeight: '800', letterSpacing: -0.3 },
-  spotBy: { color: 'rgba(255,255,255,0.9)', fontSize: 13, fontWeight: '600', marginTop: 2 },
+  spotTitle: { color: '#fff', fontSize: 20, fontWeight: '800', letterSpacing: -0.3, fontFamily: fonts.w800 },
+  spotBy: { color: 'rgba(255,255,255,0.9)', fontSize: 13, fontWeight: '600', marginTop: 2, fontFamily: fonts.w600 },
 });

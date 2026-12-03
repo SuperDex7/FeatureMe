@@ -7,7 +7,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Screen } from '../components/Chrome';
 import { Button, Card, Icon, Notice, ScreenHeader } from '../components/ui/kit';
-import { brandGradient, colors, radius, space, type } from '../theme';
+import { brandGradient, colors, radius, space, type, fonts } from '../theme';
 import api, { errorMessage } from '../services/api';
 import iapService from '../services/iapService';
 import { refreshMe, useSession } from '../services/session';
@@ -235,16 +235,16 @@ export default function Subscription() {
 const styles = StyleSheet.create({
   content: { padding: space[4], gap: space[5], paddingBottom: space[10] },
   hero: { borderRadius: radius.lg, padding: space[5], gap: 6 },
-  heroTitle: { color: '#fff', fontSize: 26, fontWeight: '800', letterSpacing: -0.4 },
-  heroText: { color: 'rgba(255,255,255,0.9)', fontSize: 15, lineHeight: 21 },
+  heroTitle: { color: '#fff', fontSize: 26, fontWeight: '800', letterSpacing: -0.4, fontFamily: fonts.display },
+  heroText: { color: 'rgba(255,255,255,0.9)', fontSize: 15, lineHeight: 21, fontFamily: fonts.w400 },
   feature: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 },
   divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   featureIcon: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.premiumSoft, alignItems: 'center', justifyContent: 'center' },
   cycles: { flexDirection: 'row', gap: 10 },
   cycle: { flex: 1, padding: 14, borderRadius: radius.lg, borderWidth: 1.5, borderColor: colors.borderStrong, backgroundColor: colors.surface, gap: 4 },
   cycleOn: { borderColor: colors.accent, backgroundColor: colors.accentSoft },
-  tag: { position: 'absolute', top: -10, right: 10, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, overflow: 'hidden', backgroundColor: colors.premium, color: colors.bg, fontSize: 11, fontWeight: '700' },
-  price: { color: colors.text, fontSize: 24, fontWeight: '800' },
+  tag: { position: 'absolute', top: -10, right: 10, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, overflow: 'hidden', backgroundColor: colors.premium, color: colors.bg, fontSize: 11, fontWeight: '700', fontFamily: fonts.w700 },
+  price: { color: colors.text, fontSize: 24, fontWeight: '800', fontFamily: fonts.display },
   legal: { textAlign: 'center', lineHeight: 16 },
   link: { color: colors.accentText, textDecorationLine: 'underline' },
 });

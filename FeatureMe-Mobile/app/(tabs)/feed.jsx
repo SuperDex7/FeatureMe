@@ -6,7 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import PostCard from '../../components/PostCard';
 import { ActivityBell, TimeoutNotice } from '../../components/Chrome';
 import { Button, Chip, EmptyState, IconButton, Loading } from '../../components/ui/kit';
-import { colors, space } from '../../theme';
+import { colors, space, fonts } from '../../theme';
 import { getFeed } from '../../services/content';
 import { useBlocked } from '../../services/session';
 import { useNotifications } from '../../services/notifications';
@@ -76,6 +76,6 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: space[4], paddingBottom: space[6] },
   header: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingTop: 6 },
   logo: { width: 30, height: 30 },
-  brand: { flex: 1, color: colors.text, fontSize: 21, fontWeight: '800', letterSpacing: -0.4 },
+  brand: { flex: 1, color: colors.text, fontSize: 21, fontWeight: '800', letterSpacing: -0.4, fontFamily: fonts.w800 },
   sorts: { flexDirection: 'row', gap: 8 },
 });

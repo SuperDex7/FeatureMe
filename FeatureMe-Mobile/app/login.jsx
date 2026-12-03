@@ -3,7 +3,7 @@ import { Text } from 'react-native';
 import { router } from 'expo-router';
 import AuthLayout, { PasswordToggle } from '../components/AuthLayout';
 import { Button, Field, Notice } from '../components/ui/kit';
-import { colors, type } from '../theme';
+import { colors, type, fonts } from '../theme';
 import { logIn } from '../services/session';
 
 export default function Login() {
@@ -36,7 +36,7 @@ export default function Login() {
       footer={(
         <Text style={[type.small, { textAlign: 'center', marginTop: 16 }]}>
           New to FeatureMe?{' '}
-          <Text style={{ color: colors.accentText, fontWeight: '600' }} onPress={() => router.replace('/signup')} accessibilityRole="link">Create an account</Text>
+          <Text style={{ color: colors.accentText, fontWeight: '600', fontFamily: fonts.w600 }} onPress={() => router.replace('/signup')} accessibilityRole="link">Create an account</Text>
         </Text>
       )}
     >

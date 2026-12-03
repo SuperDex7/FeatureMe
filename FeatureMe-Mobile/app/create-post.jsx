@@ -7,7 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Avatar, Button, Card, Chip, Field, Icon, IconButton, Notice, Segmented } from '../components/ui/kit';
 import { TimeoutNotice } from '../components/Chrome';
 import { useBuyMode } from '../components/PostCard';
-import { colors, radius, space, type } from '../theme';
+import { colors, radius, space, type, fonts } from '../theme';
 import api, { errorMessage } from '../services/api';
 import { searchPeople } from '../services/content';
 import { refreshMe, useBlocked, useSession } from '../services/session';
@@ -216,8 +216,8 @@ export default function CreatePost() {
 const styles = StyleSheet.create({
   top: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 6, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   content: { padding: space[4], gap: space[5], paddingBottom: space[10] },
-  label: { fontSize: 13, fontWeight: '600', color: colors.text2 },
-  error: { fontSize: 13, color: colors.danger },
+  label: { fontSize: 13, fontWeight: '600', color: colors.text2, fontFamily: fonts.w600 },
+  error: { fontSize: 13, color: colors.danger, fontFamily: fonts.w400 },
   drop: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: radius.lg, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.borderStrong, backgroundColor: colors.surface },
   dropIcon: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.accentSoft, alignItems: 'center', justifyContent: 'center' },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

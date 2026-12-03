@@ -4,7 +4,7 @@ import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Artwork, Button, EmptyState, Icon, IconButton } from '../components/ui/kit';
 import { FeatLine, LikeButton, sharePost } from '../components/PostCard';
-import { colors, radius, space, type } from '../theme';
+import { colors, radius, space, type, fonts } from '../theme';
 import { useAudio } from '../contexts/AudioContext';
 import { duration } from '../utils/format';
 
@@ -80,9 +80,9 @@ export default function Player() {
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={type.title} numberOfLines={2}>{track.title}</Text>
             <Pressable onPress={() => router.push(`/profile/${encodeURIComponent(track.author?.userName)}`)} accessibilityRole="link">
-              <Text style={[type.body, { color: colors.text, fontWeight: '600' }]}>{track.author?.userName}</Text>
+              <Text style={[type.body, { color: colors.text, fontWeight: '600', fontFamily: fonts.w600 }]}>{track.author?.userName}</Text>
             </Pressable>
-            <FeatLine features={track.features} style={{ fontSize: 14 }} />
+            <FeatLine features={track.features} style={{ fontSize: 14, fontFamily: fonts.w400 }} />
           </View>
           {isPost ? <LikeButton post={track} size={24} showCount={false} /> : null}
         </View>
@@ -127,7 +127,7 @@ const styles = StyleSheet.create({
   top: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8 },
   body: { flex: 1, paddingHorizontal: space[6], justifyContent: 'center', gap: space[5] },
   art: { alignSelf: 'center' },
-  artTitle: { color: 'rgba(255,255,255,0.92)', fontSize: 30, fontWeight: '800', letterSpacing: -0.5 },
+  artTitle: { color: 'rgba(255,255,255,0.92)', fontSize: 30, fontWeight: '800', letterSpacing: -0.5, fontFamily: fonts.display },
   meta: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
   seek: { height: 32, justifyContent: 'center' },
   seekTrack: { height: 4, borderRadius: 2, backgroundColor: colors.surface3, overflow: 'hidden' },

@@ -8,7 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Screen } from '../../components/Chrome';
 import { Button, Icon, IconButton, Loading, Notice, ScreenHeader } from '../../components/ui/kit';
 import { confirmBlock, doUnblock, showActions, showReport } from '../../components/Sheets';
-import { colors, space, type } from '../../theme';
+import { colors, space, type, fonts } from '../../theme';
 import { useAudio } from '../../contexts/AudioContext';
 import { errorMessage } from '../../services/api';
 import {
@@ -335,15 +335,15 @@ const styles = StyleSheet.create({
   mine: { alignSelf: 'flex-end', backgroundColor: colors.accent, borderBottomRightRadius: 6 },
   theirs: { alignSelf: 'flex-start', backgroundColor: colors.surface2, borderBottomLeftRadius: 6 },
   hidden: { alignSelf: 'flex-start', borderWidth: 1, borderStyle: 'dashed', borderColor: colors.borderStrong },
-  sender: { color: colors.accentText, fontSize: 12, fontWeight: '600', marginBottom: 2 },
-  text: { color: colors.text, fontSize: 15, lineHeight: 20 },
-  time: { fontSize: 10, color: colors.muted, alignSelf: 'flex-end', marginTop: 2 },
+  sender: { color: colors.accentText, fontSize: 12, fontWeight: '600', marginBottom: 2, fontFamily: fonts.w600 },
+  text: { color: colors.text, fontSize: 15, lineHeight: 20, fontFamily: fonts.w400 },
+  time: { fontSize: 10, color: colors.muted, alignSelf: 'flex-end', marginTop: 2, fontFamily: fonts.w400 },
   image: { width: 220, height: 220, borderRadius: 14 },
   file: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 36, maxWidth: 240 },
-  fileName: { color: colors.text, fontSize: 14, fontWeight: '600', flexShrink: 1 },
+  fileName: { color: colors.text, fontSize: 14, fontWeight: '600', flexShrink: 1, fontFamily: fonts.w600 },
   blockedBar: { padding: space[4], gap: 12, alignItems: 'center', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, backgroundColor: colors.bar },
   composer: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: space[3], paddingTop: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, backgroundColor: colors.bar },
-  input: { flex: 1, maxHeight: 120, minHeight: 40, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 10, borderRadius: 20, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.borderStrong, color: colors.text, fontSize: 15 },
+  input: { flex: 1, maxHeight: 120, minHeight: 40, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 10, borderRadius: 20, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.borderStrong, color: colors.text, fontSize: 15, fontFamily: fonts.w400 },
   send: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
   warning: { textAlign: 'center', paddingTop: 6, color: colors.premium },
 });

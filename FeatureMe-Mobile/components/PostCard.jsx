@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Alert, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { Artwork, Avatar, Chip, Icon } from './ui/kit';
-import { colors, radius, space, type } from '../theme';
+import { colors, radius, space, type, fonts } from '../theme';
 import { useAudio } from '../contexts/AudioContext';
 import { deletePost, toggleLike, useLikeState } from '../services/content';
 import { useSession } from '../services/session';
@@ -156,7 +156,7 @@ export default function PostCard({ post, onRemoved }) {
       </Pressable>
 
       <Pressable onPress={open} style={styles.body} accessibilityRole="button" accessibilityLabel={`Open ${post.title}`}>
-        <Text style={[type.heading, { fontSize: 17 }]} numberOfLines={1}>{post.title}</Text>
+        <Text style={[type.heading, { fontSize: 17, fontFamily: fonts.w400 }]} numberOfLines={1}>{post.title}</Text>
         <FeatLine features={post.features} />
       </Pressable>
 
@@ -184,13 +184,13 @@ const styles = StyleSheet.create({
   more: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   art: { marginHorizontal: space[3] },
   artInner: { flex: 1, justifyContent: 'flex-end', padding: 14, paddingRight: 80 },
-  artTitle: { color: 'rgba(255,255,255,0.92)', fontSize: 22, fontWeight: '800', letterSpacing: -0.4 },
+  artTitle: { color: 'rgba(255,255,255,0.92)', fontSize: 22, fontWeight: '800', letterSpacing: -0.4, fontFamily: fonts.w800 },
   playSpot: { position: 'absolute', right: 12, bottom: 12 },
   body: { paddingHorizontal: space[3], paddingTop: space[3], gap: 2 },
-  feat: { fontSize: 13, color: colors.accentText },
+  feat: { fontSize: 13, color: colors.accentText, fontFamily: fonts.w400 },
   actions: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4, paddingBottom: 6, paddingTop: 2, paddingRight: space[3] },
   action: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 10 },
-  actionText: { color: colors.text2, fontSize: 13, fontWeight: '500' },
+  actionText: { color: colors.text2, fontSize: 13, fontWeight: '500', fontFamily: fonts.w500 },
   play: { backgroundColor: colors.text, alignItems: 'center', justifyContent: 'center', shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 4 },
 });
 
@@ -229,6 +229,6 @@ export function TrackRow({ post, rank, right }) {
 
 const rowStyles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingVertical: 6 },
-  rank: { width: 22, textAlign: 'center', color: colors.muted, fontSize: 16, fontWeight: '700' },
+  rank: { width: 22, textAlign: 'center', color: colors.muted, fontSize: 16, fontWeight: '700', fontFamily: fonts.w700 },
   play: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, borderColor: colors.borderStrong, alignItems: 'center', justifyContent: 'center' },
 });
