@@ -78,6 +78,12 @@ public class User implements UserDetails{
     @CreatedDate
     @Indexed
     private Instant createdAt;
+    // Moderation (set by admins with single-field updates)
+    private Instant timedOutUntil;
+    private String timeoutReason;
+    private String banReason;
+    private Instant bannedAt;
+    private String roleBeforeBan;
 
     public User() { }
    
@@ -389,4 +395,15 @@ public class User implements UserDetails{
     public void setSellerReady(boolean sellerReady) {
         this.sellerReady = sellerReady;
     }
+
+    public Instant getTimedOutUntil() { return timedOutUntil; }
+    public void setTimedOutUntil(Instant timedOutUntil) { this.timedOutUntil = timedOutUntil; }
+    public String getTimeoutReason() { return timeoutReason; }
+    public void setTimeoutReason(String timeoutReason) { this.timeoutReason = timeoutReason; }
+    public String getBanReason() { return banReason; }
+    public void setBanReason(String banReason) { this.banReason = banReason; }
+    public Instant getBannedAt() { return bannedAt; }
+    public void setBannedAt(Instant bannedAt) { this.bannedAt = bannedAt; }
+    public String getRoleBeforeBan() { return roleBeforeBan; }
+    public void setRoleBeforeBan(String roleBeforeBan) { this.roleBeforeBan = roleBeforeBan; }
 }

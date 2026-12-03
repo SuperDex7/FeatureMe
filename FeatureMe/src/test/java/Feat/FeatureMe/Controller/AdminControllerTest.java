@@ -44,10 +44,12 @@ class AdminControllerTest {
 
     @Autowired private MockMvc mockMvc;
     @MockitoBean private AdminService admin;
+    @MockitoBean private Feat.FeatureMe.Service.ModerationService moderation;
     @MockitoBean private UserService userService;
     @MockitoBean private JwtService jwtService;
     @MockitoBean private CachedUserDetailsService cachedUserDetailsService;
     @MockitoBean private RateLimitingService rateLimitingService;
+    @MockitoBean private Feat.FeatureMe.Service.ModerationGate gate;
 
     @BeforeEach
     void setUp() {
@@ -96,5 +98,15 @@ class AdminControllerTest {
         mockMvc.perform(post("/api/admin/reports/r1/close").contentType(MediaType.APPLICATION_JSON)
             .content("{\"outcome\":\"RESOLVED\",\"note\":\"Refunded\"}")).andExpect(status().isOk());
         verify(admin).closeReport(eq("r1"), eq("RESOLVED"), eq("Refunded"), any(User.class));
+    }
+
+    @Test
+    @WithMockUser(username = "fan@example.com")
+    @DisplayName("the security chain blocks banned accounts before any controller runs")
+    void bannedBlockedInChain() throws Exception {
+        when(gate.restrictionFor(eq("fan@example.com"), any()))
+            .thenReturn(new Feat.FeatureMe.Service.ModerationGate.Restriction(true, null));
+        mockMvc.perform(get("/api/admin/reports")).andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.code").value("BANNED"));
     }
 }

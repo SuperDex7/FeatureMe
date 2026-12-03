@@ -76,6 +76,21 @@ class UserControllerAuthTest {
     }
 
     @Test
+    @DisplayName("banned accounts can't log in")
+    void bannedCantLogIn() throws Exception {
+        User alice = new User();
+        alice.setUserName("alice");
+        alice.setEmail("alice@example.com");
+        alice.setRole("BANNED");
+        when(userService.authenticateUser("alice", "pw")).thenReturn(alice);
+
+        mockMvc.perform(post("/api/user/auth/login").contentType(MediaType.APPLICATION_JSON).content(LOGIN_BODY))
+            .andExpect(status().isForbidden())
+            .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+        org.mockito.Mockito.verify(jwtService, org.mockito.Mockito.never()).generateToken(any(), any(), any());
+    }
+
+    @Test
     @DisplayName("login sets an HttpOnly, Secure, SameSite=Lax session cookie")
     void loginCookieAttributes() throws Exception {
         User alice = new User();

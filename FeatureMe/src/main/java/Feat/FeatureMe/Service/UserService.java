@@ -207,7 +207,8 @@ public class UserService {
                 sortedNotifications,
                 u.getFollowersCount(),
                 u.getFollowingCount(),
-                false
+                false,
+                null
             );
         })
         .toList();
@@ -266,7 +267,8 @@ public class UserService {
             sortedNotifications,
             user.getFollowersCount(),
             user.getFollowingCount(),
-            false
+            false,
+            null
         );
     }
     public PagedModel<UserPostsDTO> getUserByName(String userName, int page, int size) {
@@ -513,7 +515,9 @@ public class UserService {
             sortedNotifications,
             user.getFollowersCount(),
             user.getFollowingCount(),
-            forMe && adminAccess.isAdmin(user)
+            forMe && adminAccess.isAdmin(user),
+            forMe && user.getTimedOutUntil() != null && user.getTimedOutUntil().isAfter(java.time.Instant.now())
+                ? user.getTimedOutUntil().toString() : null
         );
     }
 

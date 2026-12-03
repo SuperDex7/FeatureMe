@@ -15,9 +15,11 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import Feat.FeatureMe.Entity.AdminAction;
 import Feat.FeatureMe.Entity.User;
 import Feat.FeatureMe.Service.AdminAccess;
 import Feat.FeatureMe.Service.AdminService;
+import Feat.FeatureMe.Service.ModerationService;
 import Feat.FeatureMe.Service.SaleException;
 import Feat.FeatureMe.Service.UserService;
 import Feat.FeatureMe.config.AuthUtils;
@@ -29,11 +31,13 @@ public class AdminController {
 
     private final AdminAccess access;
     private final AdminService admin;
+    private final ModerationService moderation;
     private final UserService userService;
 
-    public AdminController(AdminAccess access, AdminService admin, UserService userService) {
+    public AdminController(AdminAccess access, AdminService admin, ModerationService moderation, UserService userService) {
         this.access = access;
         this.admin = admin;
+        this.moderation = moderation;
         this.userService = userService;
     }
 
@@ -70,5 +74,93 @@ public class AdminController {
     public AdminService.Money money() {
         requireAdmin();
         return admin.money(Instant.now());
+    }
+
+    // ---- Moderation ------------------------------------------------------------
+
+    public record ReasonRequest(String reason) { }
+
+    public record TimeoutRequest(String length, String reason) { }
+
+    /** By email, or user names starting with q */
+    @GetMapping("/users")
+    public List<ModerationService.UserSummary> searchUsers(@RequestParam(defaultValue = "") String q) {
+        requireAdmin();
+        return moderation.searchUsers(q, Instant.now());
+    }
+
+    @GetMapping("/users/{id}")
+    public ModerationService.UserView user(@PathVariable String id) {
+        requireAdmin();
+        return moderation.user(id, Instant.now());
+    }
+
+    @PostMapping("/users/{id}/timeout")
+    public ModerationService.UserView timeOut(@PathVariable String id, @RequestBody TimeoutRequest body) {
+        User user = requireAdmin();
+        moderation.timeOut(id, body == null ? null : body.length(), body == null ? null : body.reason(), user, Instant.now());
+        return moderation.user(id, Instant.now());
+    }
+
+    @PostMapping("/users/{id}/timeout/end")
+    public ModerationService.UserView endTimeout(@PathVariable String id) {
+        User user = requireAdmin();
+        moderation.endTimeout(id, user, Instant.now());
+        return moderation.user(id, Instant.now());
+    }
+
+    @PostMapping("/users/{id}/ban")
+    public ModerationService.UserView ban(@PathVariable String id, @RequestBody(required = false) ReasonRequest body) {
+        User user = requireAdmin();
+        moderation.ban(id, body == null ? null : body.reason(), user, Instant.now());
+        return moderation.user(id, Instant.now());
+    }
+
+    @PostMapping("/users/{id}/unban")
+    public ModerationService.UserView unban(@PathVariable String id) {
+        User user = requireAdmin();
+        moderation.unban(id, user, Instant.now());
+        return moderation.user(id, Instant.now());
+    }
+
+    /** ref: a post link or id */
+    @GetMapping("/post")
+    public ModerationService.PostView post(@RequestParam String ref) {
+        requireAdmin();
+        return moderation.post(ref);
+    }
+
+    @PostMapping("/posts/{id}/hold")
+    public ModerationService.PostView holdPost(@PathVariable String id, @RequestBody(required = false) ReasonRequest body) {
+        User user = requireAdmin();
+        moderation.holdPost(id, body == null ? null : body.reason(), user, Instant.now());
+        return moderation.post(id);
+    }
+
+    @PostMapping("/posts/{id}/release")
+    public ModerationService.PostView releasePost(@PathVariable String id) {
+        User user = requireAdmin();
+        moderation.releasePost(id, user, Instant.now());
+        return moderation.post(id);
+    }
+
+    @PostMapping("/posts/{id}/delete")
+    public Map<String, Boolean> deletePost(@PathVariable String id, @RequestBody(required = false) ReasonRequest body) {
+        User user = requireAdmin();
+        moderation.deletePost(id, body == null ? null : body.reason(), user, Instant.now());
+        return Map.of("deleted", true);
+    }
+
+    @GetMapping("/actions")
+    public List<AdminAction> actions() {
+        requireAdmin();
+        return moderation.recentActions(20);
+    }
+
+    /** This week against last week */
+    @GetMapping("/numbers")
+    public ModerationService.Numbers numbers() {
+        requireAdmin();
+        return moderation.numbers(Instant.now());
     }
 }

@@ -512,6 +512,9 @@ public class UserController {
             
             // Authenticate against database (works with username OR email)
             User user = userService.authenticateUser(usernameOrEmail, password);
+            if ("BANNED".equals(user.getRole())) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).body("This account has been banned.");
+            }
             
             // Generate JWT token with role and email claims for optimization
             String token = jwtService.generateToken(user.getEmail(), user.getRole(), user.getEmail());

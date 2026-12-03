@@ -7,3 +7,18 @@ export const getReports = (status = "open", page = 0) =>
 export const closeReport = (id, outcome, note) =>
   api.post(`/admin/reports/${id}/close`, { outcome, note }).then((r) => r.data);
 export const getMoney = () => api.get("/admin/money").then((r) => r.data);
+
+// Moderation
+export const searchUsers = (q) => api.get("/admin/users", { params: { q } }).then((r) => r.data);
+export const getUser = (id) => api.get(`/admin/users/${id}`).then((r) => r.data);
+export const timeOutUser = (id, length, reason) =>
+  api.post(`/admin/users/${id}/timeout`, { length, reason }).then((r) => r.data);
+export const endTimeout = (id) => api.post(`/admin/users/${id}/timeout/end`).then((r) => r.data);
+export const banUser = (id, reason) => api.post(`/admin/users/${id}/ban`, { reason }).then((r) => r.data);
+export const unbanUser = (id) => api.post(`/admin/users/${id}/unban`).then((r) => r.data);
+export const findPost = (ref) => api.get("/admin/post", { params: { ref } }).then((r) => r.data);
+export const holdPost = (id, reason) => api.post(`/admin/posts/${id}/hold`, { reason }).then((r) => r.data);
+export const releasePost = (id) => api.post(`/admin/posts/${id}/release`).then((r) => r.data);
+export const deletePost = (id, reason) => api.post(`/admin/posts/${id}/delete`, { reason }).then((r) => r.data);
+export const getActions = () => api.get("/admin/actions").then((r) => r.data);
+export const getNumbers = () => api.get("/admin/numbers").then((r) => r.data);

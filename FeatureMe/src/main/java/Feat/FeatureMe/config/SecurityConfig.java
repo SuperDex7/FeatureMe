@@ -33,7 +33,8 @@ public class SecurityConfig /*extends WebSecurityConfigurationAdapter*/ {
     }
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity httpSecurity, CachedUserDetailsService cachedUserDetailsService)throws Exception{
+    public SecurityFilterChain securityFilterChain(HttpSecurity httpSecurity, CachedUserDetailsService cachedUserDetailsService,
+            org.springframework.beans.factory.ObjectProvider<Feat.FeatureMe.Service.ModerationGate> moderationGate) throws Exception{
         return httpSecurity
             .cors(cors -> cors.configurationSource(corsConfigurationSource()))
             .csrf(csrf -> csrf.disable())
@@ -67,6 +68,8 @@ public class SecurityConfig /*extends WebSecurityConfigurationAdapter*/ {
             })
             .addFilterBefore(rateLimitingFilter, UsernamePasswordAuthenticationFilter.class)
             .addFilterBefore(optimizedJwtAuthenticationFilter(cachedUserDetailsService), UsernamePasswordAuthenticationFilter.class)
+            // Banned and timed-out accounts (a plain object, so it only runs in this chain)
+            .addFilterAfter(new ModerationFilter(moderationGate), OptimizedJwtAuthenticationFilter.class)
             .exceptionHandling(exception -> exception
             .authenticationEntryPoint((request, response, authException) -> {
                 // Not logged in. "code" tells clients whether a session just ended

@@ -254,13 +254,15 @@ public class Posts {
 
     /** Licences can be bought right now */
     public boolean isForSale() {
-        return sale != null && sale.getMp3Key() != null && sale.lowestPriceCents() > 0 && !sale.soldExclusively();
+        return sale != null && sale.getMp3Key() != null && sale.lowestPriceCents() > 0 && !sale.soldExclusively()
+            && !sale.heldByFeatureMe();
     }
 
     /** FOR_SALE, SOLD_EXCLUSIVE, or null for a normal post */
     public String saleStatus() {
         if (sale == null || sale.getMp3Key() == null) return null;
         if (sale.soldExclusively()) return "SOLD_EXCLUSIVE";
+        if (sale.heldByFeatureMe()) return null; // taken off sale by FeatureMe: shown as a normal post
         return sale.lowestPriceCents() > 0 ? "FOR_SALE" : null;
     }
 }

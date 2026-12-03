@@ -83,6 +83,9 @@ function Header() {
   const isActive = (href) => location.pathname === href || location.pathname.startsWith(`${href}/`);
   const notiCount = notifications.total;
   const userName = currentUser?.userName || "";
+  // Set on /user/me while an admin has timed you out
+  const timedOutUntil = currentUser?.timedOutUntil && new Date(currentUser.timedOutUntil) > new Date()
+    ? new Date(currentUser.timedOutUntil) : null;
   const avatar = currentUser?.profilePic || "/dpp.jpg";
 
   // Still finding out who you are: just the logo, so neither the logged-in
@@ -117,6 +120,7 @@ function Header() {
   }
 
   return (
+    <>
     <header className="fm-header" ref={headerRef}>
       <div className="fm-header__bar">
         <a href="/home" className="fm-header__logo">
@@ -291,6 +295,13 @@ function Header() {
         </nav>
       )}
     </header>
+      {timedOutUntil && (
+        <p className="fm-timeout-notice" role="status">
+          You&apos;re timed out until {timedOutUntil.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}.
+          You can look around, but can&apos;t post, comment, message, like, follow or buy until then.
+        </p>
+      )}
+    </>
   );
 }
 

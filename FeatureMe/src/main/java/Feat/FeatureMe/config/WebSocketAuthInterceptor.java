@@ -56,6 +56,12 @@ public class WebSocketAuthInterceptor implements ChannelInterceptor, HandshakeIn
     private final JwtService jwtService;
     private final UserService userService;
     private final ChatService chatService;
+    private Feat.FeatureMe.Service.ModerationGate moderationGate;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setModerationGate(Feat.FeatureMe.Service.ModerationGate moderationGate) {
+        this.moderationGate = moderationGate;
+    }
 
     public WebSocketAuthInterceptor(JwtService jwtService,
                                     UserService userService,
@@ -81,6 +87,7 @@ public class WebSocketAuthInterceptor implements ChannelInterceptor, HandshakeIn
         } else if (command == StompCommand.SEND) {
             requireUnexpired(accessor);
             requireUser(accessor);
+            requireNotRestricted(accessor);
         }
         return message;
     }
@@ -198,6 +205,14 @@ public class WebSocketAuthInterceptor implements ChannelInterceptor, HandshakeIn
         }
 
         throw new AccessDeniedException("Not allowed to subscribe to " + destination);
+    }
+
+    /** Banned and timed-out accounts can't send chat messages (see ModerationFilter) */
+    private void requireNotRestricted(StompHeaderAccessor accessor) {
+        if (moderationGate == null || accessor.getUser() == null) return;
+        if (moderationGate.restrictionFor(accessor.getUser().getName(), java.time.Instant.now()) != null) {
+            throw new AccessDeniedException("This account can't send messages right now");
+        }
     }
 
     /** Returns the session's username, or rejects the frame if the session isn't authenticated. */

@@ -430,6 +430,9 @@ public class SellingService {
         if (listing.soldExclusively()) {
             throw new SaleException(HttpStatus.CONFLICT, "This post was sold exclusively.");
         }
+        if (listing.heldByFeatureMe()) {
+            throw new SaleException(HttpStatus.CONFLICT, "FeatureMe took this post off sale. Contact us if you think that's a mistake.");
+        }
         Map<LicenseTier, Long> prices = validPrices(requestedPrices);
         for (LicenseTier tier : prices.keySet()) {
             if (tier.needsWav() && listing.getWavKey() == null) {
@@ -465,7 +468,8 @@ public class SellingService {
         Query query = new Query(Criteria.where("author.$id").is(authorId).and("sale.mp3Key").ne(null))
             .with(Sort.by(Sort.Direction.DESC, "time")).skip((long) page * size).limit(size);
         return mongoTemplate.find(query, Posts.class).stream()
-            .map(p -> new OwnListing(p.getId(), p.getTitle(), p.saleStatus() == null ? "OFF_SALE" : p.saleStatus(),
+            .map(p -> new OwnListing(p.getId(), p.getTitle(),
+                p.getSale().heldByFeatureMe() ? "HELD" : p.saleStatus() == null ? "OFF_SALE" : p.saleStatus(),
                 p.getSale().getPrices(), p.getSale().getWavKey() != null, p.getSale().getStemsKey() != null,
                 p.getSalesCount(), waitingFor(p.getSale(), splitUsers(p.getSale()))))
             .toList();
@@ -760,6 +764,36 @@ public class SellingService {
             if (tiersStillOnSale.contains(open.getTier()) || open.getSessionId().equals(exceptSession)) continue;
             expireQuietly(open.getSessionId());
         }
+    }
+
+    // ---- Admin: taking posts off sale --------------------------------------
+
+    /**
+     * Takes a post off sale (ADMIN) or all of an author's (BAN). Prices are
+     * kept so it can be undone; unpaid checkouts are closed.
+     *
+     * @return true if it was on sale and is now held
+     */
+    public boolean holdListing(String postId, String by) {
+        boolean held = mongoTemplate.updateFirst(new Query(Criteria.where("_id").is(postId)
+                .and("sale.mp3Key").ne(null).and("sale.heldBy").is(null)),
+            new Update().set("sale.heldBy", by), Posts.class).getModifiedCount() > 0;
+        if (held) closeCheckouts(postId, Set.of(), null);
+        return held;
+    }
+
+    /** Puts it back on sale, unless it's held for another reason */
+    public boolean releaseListing(String postId, String by) {
+        return mongoTemplate.updateFirst(new Query(Criteria.where("_id").is(postId).and("sale.heldBy").is(by)),
+            new Update().unset("sale.heldBy"), Posts.class).getModifiedCount() > 0;
+    }
+
+    /** Every for-sale post by this author (for a ban) */
+    public List<String> listedPostIds(String authorId) {
+        Object id = ObjectId.isValid(authorId) ? new ObjectId(authorId) : authorId;
+        Query query = new Query(Criteria.where("author.$id").is(id).and("sale.mp3Key").ne(null));
+        query.fields().include("_id");
+        return mongoTemplate.find(query, Posts.class).stream().map(Posts::getId).toList();
     }
 
     /**

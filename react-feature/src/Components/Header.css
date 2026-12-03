@@ -474,3 +474,19 @@
     transition: none !important;
   }
 }
+
+/* Shown while an admin has timed you out: under the fixed header, in the page flow */
+.fm-timeout-notice {
+  /* Starts where the fixed header ends; the page then needs no extra room */
+  margin: var(--fm-header-height) 0 0;
+  padding: var(--fm-space-2) var(--fm-space-4);
+  background: rgba(242, 139, 139, 0.12);
+  border-top: 1px solid rgba(242, 139, 139, 0.35);
+  color: var(--fm-text);
+  font-size: var(--fm-text-sm);
+  text-align: center;
+}
+
+.fm-timeout-notice + .fm-page__main {
+  padding-top: 0;
+}

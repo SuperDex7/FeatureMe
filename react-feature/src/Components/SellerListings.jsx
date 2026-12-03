@@ -17,6 +17,7 @@ function summary(listing) {
   const sold = listing.salesCount > 0 ? ` · ${listing.salesCount} sold` : "";
   if (listing.saleStatus === "SOLD_EXCLUSIVE") return `Sold exclusively${sold}`;
   if (listing.saleStatus === "OFF_SALE") return `Off sale${sold}`;
+  if (listing.saleStatus === "HELD") return `Taken off sale by FeatureMe. Contact us if you think that's a mistake.${sold}`;
   const waiting = listing.waitingFor?.length ? ` · Waiting for ${listing.waitingFor.join(", ")} to accept or set up payouts` : "";
   return `From ${formatCents(lowest(listing))}${sold}${waiting}`;
 }
@@ -131,7 +132,7 @@ function SellerListings({ minCents, maxCents }) {
               <a href={`/post/${item.postId}`} className="fm-sales__item-title">{item.title || "Untitled"}</a>
               <span className="fm-sales__muted">{summary(item)}</span>
             </span>
-            {item.saleStatus !== "SOLD_EXCLUSIVE" && editing !== item.postId && (
+            {item.saleStatus !== "SOLD_EXCLUSIVE" && item.saleStatus !== "HELD" && editing !== item.postId && (
               <button type="button" className="fm-btn fm-btn--secondary" onClick={() => setEditing(item.postId)}>
                 {item.saleStatus === "OFF_SALE" ? "Put on sale" : "Edit"}
               </button>

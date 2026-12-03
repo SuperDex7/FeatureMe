@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import Header from "../Components/Header";
 import Footer from "../Components/Footer";
 import Icon from "../Components/ui/Icon";
-import { closeReport, getMoney, getReports } from "../services/AdminService";
+import AdminModeration from "../Components/admin/AdminModeration";
+import { closeReport, getMoney, getNumbers, getReports } from "../services/AdminService";
 import { formatCents, saleError } from "../services/SalesService";
 import { REPORT_REASONS } from "../constants/reportReasons";
 import "../Styling/SalesPages.css";
@@ -133,6 +134,41 @@ function StuckList({ items, empty, dashboard }) {
   );
 }
 
+function change(week) {
+  const diff = week.thisWeek - week.lastWeek;
+  if (diff === 0) return "same as last week";
+  return `${diff > 0 ? "+" : ""}${diff} on last week`;
+}
+
+/** New people, posts and sales in the last 7 days, against the 7 before */
+function ThisWeek() {
+  const [numbers, setNumbers] = useState(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    getNumbers().then(setNumbers).catch(() => setFailed(true));
+  }, []);
+  return (
+    <section className="fm-card fm-sales__card" aria-labelledby="fm-admin-week">
+      <h2 id="fm-admin-week" className="fm-sales__card-title"><Icon name="chart" />This week</h2>
+      {failed && <p className="fm-sales__muted">Couldn&apos;t load the numbers.</p>}
+      {!numbers && !failed && <p className="fm-sales__muted">Loading…</p>}
+      {numbers && (
+        <>
+          <div className="fm-admin__stats">
+            <div><strong>{numbers.newUsers.thisWeek}</strong><span>new people</span><span>{change(numbers.newUsers)}</span></div>
+            <div><strong>{numbers.newPosts.thisWeek}</strong><span>new posts</span><span>{change(numbers.newPosts)}</span></div>
+            <div><strong>{numbers.sales.thisWeek}</strong><span>{numbers.sales.thisWeek === 1 ? "sale" : "sales"}</span><span>{change(numbers.sales)}</span></div>
+          </div>
+          <p className="fm-sales__muted">
+            {numbers.users} people and {numbers.posts} posts in all
+            {(numbers.banned > 0 || numbers.timedOut > 0) && ` · ${numbers.banned} banned, ${numbers.timedOut} timed out`}
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
 function AdminPage() {
   const [tab, setTab] = useState("open");
   const [reports, setReports] = useState([]);
@@ -193,8 +229,10 @@ function AdminPage() {
         <div className="fm-sales fm-admin">
           <header className="fm-sales__intro">
             <h1 className="fm-sales__title">Admin</h1>
-            <p className="fm-sales__subtitle">Buyer reports and payments that need a look. Refunds are done in Stripe.</p>
+            <p className="fm-sales__subtitle">Buyer reports, moderation and payments that need a look. Refunds are done in Stripe.</p>
           </header>
+
+          <ThisWeek />
 
           <section className="fm-card fm-sales__card" aria-labelledby="fm-admin-reports">
             <div className="fm-admin__section-head">
@@ -231,6 +269,8 @@ function AdminPage() {
               <button type="button" className="fm-btn fm-btn--secondary" onClick={() => loadReports(tab, page + 1)}>Show more</button>
             )}
           </section>
+
+          <AdminModeration />
 
           <section className="fm-card fm-sales__card" aria-labelledby="fm-admin-money">
             <h2 id="fm-admin-money" className="fm-sales__card-title"><Icon name="wallet" />Money</h2>

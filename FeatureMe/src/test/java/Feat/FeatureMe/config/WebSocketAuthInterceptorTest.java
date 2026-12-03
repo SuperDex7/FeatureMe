@@ -325,5 +325,21 @@ class WebSocketAuthInterceptorTest {
 
             assertDoesNotThrow(() -> send(accessor));
         }
+
+        @Test
+        @DisplayName("from a banned or timed-out account is rejected")
+        void restrictedCannotSend() {
+            Feat.FeatureMe.Service.ModerationGate gate = new Feat.FeatureMe.Service.ModerationGate(null);
+            interceptor.setModerationGate(gate);
+            gate.set(EMAIL, new Feat.FeatureMe.Service.ModerationGate.Restriction(false, java.time.Instant.now().plusSeconds(3600)));
+            StompHeaderAccessor accessor = connectedFrame(StompCommand.SEND);
+            accessor.setDestination("/app/chat/room-1/send");
+            assertThrows(AccessDeniedException.class, () -> send(accessor));
+
+            gate.set(EMAIL, null);
+            StompHeaderAccessor again = connectedFrame(StompCommand.SEND);
+            again.setDestination("/app/chat/room-1/send");
+            assertDoesNotThrow(() -> send(again));
+        }
     }
 }

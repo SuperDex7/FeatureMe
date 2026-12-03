@@ -41,6 +41,8 @@ public class SaleListing {
     private String exclusiveHoldBuyerId;
     private Instant exclusiveHoldUntil;
     private String exclusiveHoldSessionId;
+    /** Taken off sale by FeatureMe: ADMIN (by hand) or BAN (the author was banned); prices are kept for undo */
+    private String heldBy;
 
     public Map<String, Long> getPrices() { return prices; }
     public void setPrices(Map<String, Long> prices) { this.prices = prices == null ? new LinkedHashMap<>() : prices; }
@@ -74,6 +76,13 @@ public class SaleListing {
     public boolean soldExclusively() {
         return exclusiveBuyerId != null;
     }
+
+    public boolean heldByFeatureMe() {
+        return heldBy != null;
+    }
+
+    public String getHeldBy() { return heldBy; }
+    public void setHeldBy(String heldBy) { this.heldBy = heldBy; }
 
     /** Someone other than this buyer is checking out the exclusive right now */
     public boolean exclusiveHeldByOther(String buyerId, Instant now) {
