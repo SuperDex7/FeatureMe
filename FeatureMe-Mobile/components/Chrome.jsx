@@ -54,7 +54,9 @@ const TABS = [
 ];
 
 /** Custom tab bar for app/(tabs)/_layout.jsx, with the mini player above it */
-export function TabBar({ state, navigation }) {
+export function TabBar({ state, emitter, navigateToTab, navigation }) {
+  // expo-router 58.0.34 passes emitter + navigateToTab; older versions passed navigation
+  const events = emitter || navigation;
   const insets = useSafeAreaInsets();
   const active = state.routes[state.index]?.name;
   return (
@@ -72,8 +74,10 @@ export function TabBar({ state, navigation }) {
           }
           const route = state.routes.find((r) => r.name === tab.name);
           const onPress = () => {
-            const event = navigation.emit({ type: 'tabPress', target: route?.key, canPreventDefault: true });
-            if (!on && !event.defaultPrevented) navigation.navigate(tab.name);
+            const event = events?.emit({ type: 'tabPress', target: route?.key, canPreventDefault: true });
+            if (on || event?.defaultPrevented) return;
+            if (navigateToTab && route) navigateToTab(route.key);
+            else navigation?.navigate(tab.name);
           };
           return (
             <Pressable
