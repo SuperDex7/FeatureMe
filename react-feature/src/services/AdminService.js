@@ -22,3 +22,13 @@ export const releasePost = (id) => api.post(`/admin/posts/${id}/release`).then((
 export const deletePost = (id, reason) => api.post(`/admin/posts/${id}/delete`, { reason }).then((r) => r.data);
 export const getActions = () => api.get("/admin/actions").then((r) => r.data);
 export const getNumbers = () => api.get("/admin/numbers").then((r) => r.data);
+
+// Content
+export const adminDeleteComment = (id, reason) => api.post(`/admin/comments/${id}/delete`, { reason }).then((r) => r.data);
+/** which: profilePic or banner */
+export const removeImage = (userId, which, reason) =>
+  api.post(`/admin/users/${userId}/remove-image`, { which, reason }).then((r) => r.data);
+export const getContentReports = (status = "open", page = 0) =>
+  api.get("/admin/content-reports", { params: { status, page } }).then((r) => r.data);
+export const closeContentReport = (id, outcome, note) =>
+  api.post(`/admin/content-reports/${id}/close`, { outcome, note }).then((r) => r.data);

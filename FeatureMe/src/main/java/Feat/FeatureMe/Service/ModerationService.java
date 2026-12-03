@@ -49,9 +49,11 @@ public class ModerationService {
     private final PostsService posts;
     private final ModerationGate gate;
     private final AdminAccess access;
+    private final S3Service s3;
 
     public ModerationService(MongoTemplate mongoTemplate, SellingService selling, PostsService posts,
-            ModerationGate gate, AdminAccess access) {
+            ModerationGate gate, AdminAccess access, S3Service s3) {
+        this.s3 = s3;
         this.mongoTemplate = mongoTemplate;
         this.selling = selling;
         this.posts = posts;
@@ -217,6 +219,37 @@ public class ModerationService {
         PostView p = post(postId);
         posts.deletePost(p.id());
         log("DELETE_POST", "POST", p.id(), p.title(), clean(reason), "by @" + p.authorUserName(), admin, now);
+    }
+
+    // ---- Comments and pictures -------------------------------------------------
+
+    public void deleteComment(String commentId, String reason, User admin, Instant now) {
+        Feat.FeatureMe.Entity.PostComment deleted = posts.deleteCommentAsAdmin(commentId);
+        if (deleted == null) throw new SaleException(HttpStatus.NOT_FOUND, "That comment was already deleted.");
+        String text = deleted.getComment() == null ? "" : deleted.getComment();
+        log("DELETE_COMMENT", "COMMENT", deleted.getId(), "@" + deleted.getUserName(), clean(reason),
+            "\"" + (text.length() > 80 ? text.substring(0, 80) + "…" : text) + "\" on post " + deleted.getPostId(), admin, now);
+    }
+
+    /** Takes down a profile picture or banner (they go back to the default) */
+    public void removeImage(String userId, String which, String reason, User admin, Instant now) {
+        if (!"profilePic".equals(which) && !"banner".equals(which)) {
+            throw new SaleException(HttpStatus.BAD_REQUEST, "Choose the picture or the banner.");
+        }
+        User u = find(userId);
+        String url = "profilePic".equals(which) ? u.getProfilePic() : u.getBanner();
+        if (url == null || url.isBlank()) throw new SaleException(HttpStatus.CONFLICT, "There's nothing to remove.");
+        mongoTemplate.updateFirst(byId(u.getId()), new Update().set(which, ""), User.class);
+        if (url.contains("amazonaws.com")) {
+            try {
+                String key = s3.extractKeyFromUrl(url);
+                if (key != null) s3.deleteFile(key);
+            } catch (RuntimeException e) {
+                System.err.println("Admin: couldn't delete " + url + ": " + e.getMessage());
+            }
+        }
+        log("profilePic".equals(which) ? "REMOVE_PICTURE" : "REMOVE_BANNER", "USER", u.getId(), u.getUserName(),
+            clean(reason), null, admin, now);
     }
 
     // ---- Log and numbers ------------------------------------------------------

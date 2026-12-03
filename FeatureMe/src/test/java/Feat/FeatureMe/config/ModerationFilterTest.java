@@ -37,6 +37,8 @@ class ModerationFilterTest {
         assertThat(allowed(TIMED_OUT, "GET", "/api/purchases/download/p1")).isTrue();
         assertThat(allowed(TIMED_OUT, "POST", "/api/posts/view/p1")).isTrue();
         assertThat(allowed(TIMED_OUT, "POST", "/api/user/auth/logout")).isTrue();
+        assertThat(allowed(TIMED_OUT, "POST", "/api/reports")).isTrue();
+        assertThat(allowed(BANNED, "POST", "/api/reports")).isFalse();
         assertThat(allowed(TIMED_OUT, "POST", "/api/posts/create")).isFalse();
         assertThat(allowed(TIMED_OUT, "POST", "/api/posts/add/comment/p1")).isFalse();
         assertThat(allowed(TIMED_OUT, "PUT", "/api/user/update")).isFalse();

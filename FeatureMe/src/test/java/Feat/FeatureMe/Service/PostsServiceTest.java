@@ -390,4 +390,31 @@ class PostsServiceTest {
         verify(postLikeService, never()).getRecentLikes(anyString(), anyInt());
         verify(postCommentService, never()).getRecentComments(anyString(), anyInt());
     }
+
+    private Feat.FeatureMe.Entity.PostComment comment(String by) {
+        Feat.FeatureMe.Entity.PostComment c = new Feat.FeatureMe.Entity.PostComment();
+        c.setId("c1");
+        c.setPostId("post123");
+        c.setUserName(by);
+        c.setComment("hi");
+        return c;
+    }
+
+    @Test
+    @DisplayName("a comment can be deleted by its author or the post's author, nobody else")
+    void commentDeleteRights() {
+        mockPost.setAuthor(mockUser); // testuser
+        lenient().when(postsRepository.findById("post123")).thenReturn(Optional.of(mockPost));
+        when(postCommentService.findById("c1")).thenReturn(Optional.of(comment("fan")));
+        when(postCommentService.remove("c1")).thenReturn(comment("fan"));
+
+        assertFalse(postsService.deleteCommentById("c1", "stranger"));
+        verify(postCommentService, never()).remove(anyString());
+
+        assertTrue(postsService.deleteCommentById("c1", "testuser"));
+        verify(atomicUpdates).incPost("post123", "totalComments", -1);
+        verify(notificationService).removeComment("testuser", "post123", "fan");
+
+        assertTrue(postsService.deleteCommentById("c1", "fan"));
+    }
 }

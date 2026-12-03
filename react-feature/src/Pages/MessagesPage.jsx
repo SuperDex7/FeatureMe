@@ -8,6 +8,7 @@ import { ChatService, chatWebSocketService } from '../services/ChatService';
 import api, { getCurrentUser } from '../services/AuthService';
 import { validateChatFile, validateChatPhoto, getFileRestrictionsMessage } from '../utils/fileValidation';
 import '../Styling/MessagesPage.css';
+import ReportButton from '../Components/ReportButton';
 
 const DEFAULT_AVATAR = '/dpp.jpg';
 const PAGE_SIZE = 15;
@@ -886,6 +887,9 @@ function MessageList({ messages, me, onMediaLoad }) {
           )}
           <time className="fm-msg-bubble__time" dateTime={message.time}>{formatClock(message.time)}</time>
         </div>
+        {!mine && message.id && (
+          <ReportButton type="MESSAGE" targetId={message.id} subject={`this message from @${message.sender}`} iconOnly className="fm-msg-row__report" />
+        )}
       </li>,
     );
   });

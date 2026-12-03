@@ -16,9 +16,11 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import Feat.FeatureMe.Entity.AdminAction;
+import Feat.FeatureMe.Entity.ContentReport;
 import Feat.FeatureMe.Entity.User;
 import Feat.FeatureMe.Service.AdminAccess;
 import Feat.FeatureMe.Service.AdminService;
+import Feat.FeatureMe.Service.ContentReportService;
 import Feat.FeatureMe.Service.ModerationService;
 import Feat.FeatureMe.Service.SaleException;
 import Feat.FeatureMe.Service.UserService;
@@ -32,9 +34,12 @@ public class AdminController {
     private final AdminAccess access;
     private final AdminService admin;
     private final ModerationService moderation;
+    private final ContentReportService contentReports;
     private final UserService userService;
 
-    public AdminController(AdminAccess access, AdminService admin, ModerationService moderation, UserService userService) {
+    public AdminController(AdminAccess access, AdminService admin, ModerationService moderation,
+            ContentReportService contentReports, UserService userService) {
+        this.contentReports = contentReports;
         this.access = access;
         this.admin = admin;
         this.moderation = moderation;
@@ -162,5 +167,42 @@ public class AdminController {
     public ModerationService.Numbers numbers() {
         requireAdmin();
         return moderation.numbers(Instant.now());
+    }
+
+    // ---- Content: comments, pictures, reports ------------------------------------
+
+    @PostMapping("/comments/{id}/delete")
+    public Map<String, Boolean> deleteComment(@PathVariable String id, @RequestBody(required = false) ReasonRequest body) {
+        User user = requireAdmin();
+        moderation.deleteComment(id, body == null ? null : body.reason(), user, Instant.now());
+        return Map.of("deleted", true);
+    }
+
+    public record ImageRequest(String which, String reason) { }
+
+    /** which: profilePic or banner */
+    @PostMapping("/users/{id}/remove-image")
+    public Map<String, Boolean> removeImage(@PathVariable String id, @RequestBody ImageRequest body) {
+        User user = requireAdmin();
+        if (body == null) throw new SaleException(HttpStatus.BAD_REQUEST, "Choose the picture or the banner.");
+        moderation.removeImage(id, body.which(), body.reason(), user, Instant.now());
+        return Map.of("removed", true);
+    }
+
+    /** Reports of posts, comments, profiles and messages */
+    @GetMapping("/content-reports")
+    public Map<String, Object> contentReports(@RequestParam(defaultValue = "open") String status,
+            @RequestParam(defaultValue = "0") int page) {
+        requireAdmin();
+        List<ContentReport> items = contentReports.list(!"closed".equals(status), Math.max(0, page), 20);
+        return Map.of("items", items, "openCount", contentReports.openCount(), "hasMore", items.size() == 20);
+    }
+
+    @PostMapping("/content-reports/{id}/close")
+    public Map<String, Boolean> closeContentReport(@PathVariable String id, @RequestBody CloseRequest body) {
+        User user = requireAdmin();
+        if (body == null) throw new SaleException(HttpStatus.BAD_REQUEST, "Choose resolved or dismissed.");
+        contentReports.close(id, body.outcome(), body.note(), user, Instant.now());
+        return Map.of("closed", true);
     }
 }

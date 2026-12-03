@@ -67,6 +67,7 @@ function PrivacyPage() {
               <li>To track post views, likes, downloads, and comments for analytics purposes (available to post creators with premium subscriptions)</li>
               <li>To provide personalized features such as showing posts you've liked and users you follow</li>
               <li>To detect, prevent, and address technical issues and security threats</li>
+              <li>To review reports. When you report a post, comment, profile or message, we keep a copy of it. For a message, that copy includes the five messages before it in the same conversation, so our team can understand what happened. Otherwise we don&apos;t read your private messages. The person you report isn&apos;t told who reported them.</li>
               <li>To enforce our <a href="/terms">terms of service</a>, <a href="/seller-terms">seller terms</a> and <a href="/buyer-terms">buyer terms</a>, and protect our rights</li>
               <li>To comply with legal obligations</li>
             </ul>

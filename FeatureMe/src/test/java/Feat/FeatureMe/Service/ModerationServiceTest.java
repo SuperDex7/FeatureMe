@@ -34,8 +34,9 @@ class ModerationServiceTest {
     private final MongoTemplate mongo = mock(MongoTemplate.class);
     private final SellingService selling = mock(SellingService.class);
     private final PostsService posts = mock(PostsService.class);
+    private final S3Service s3 = mock(S3Service.class);
     private final ModerationGate gate = new ModerationGate(null);
-    private final ModerationService service = new ModerationService(mongo, selling, posts, gate, new AdminAccess("boss-id"));
+    private final ModerationService service = new ModerationService(mongo, selling, posts, gate, new AdminAccess("boss-id"), s3);
     private final Instant now = Instant.parse("2026-12-02T12:00:00Z");
 
     private static User user(String id, String name, String role) {
@@ -87,7 +88,7 @@ class ModerationServiceTest {
         stored(user("fan-id", "fan", "USER"));
         stored(boss);
         stored(user("other-admin", "other", "USER"));
-        ModerationService twoAdmins = new ModerationService(mongo, selling, posts, gate, new AdminAccess("boss-id,other-admin"));
+        ModerationService twoAdmins = new ModerationService(mongo, selling, posts, gate, new AdminAccess("boss-id,other-admin"), s3);
 
         assertThatThrownBy(() -> service.timeOut("fan-id", "YEAR", "", boss, now))
             .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.BAD_REQUEST));
@@ -160,5 +161,46 @@ class ModerationServiceTest {
         service.holdPost("6b10a3df9811be8210edb634", "copyright claim", boss, now);
         service.deletePost("6b10a3df9811be8210edb634", "", boss, now);
         verify(posts).deletePost("6b10a3df9811be8210edb634");
+    }
+
+    @Test
+    @DisplayName("removing a picture clears it, deletes the file and is logged")
+    void removeImage() {
+        User fan = stored(user("fan-id", "fan", "USER"));
+        fan.setProfilePic("https://bucket.s3.amazonaws.com/pp/fan.png");
+        when(s3.extractKeyFromUrl("https://bucket.s3.amazonaws.com/pp/fan.png")).thenReturn("pp/fan.png");
+
+        service.removeImage("fan-id", "profilePic", "vulgar", boss, now);
+
+        ArgumentCaptor<Update> update = ArgumentCaptor.forClass(Update.class);
+        verify(mongo).updateFirst(any(Query.class), update.capture(), eq(User.class));
+        assertThat(((org.bson.Document) update.getValue().getUpdateObject().get("$set")).get("profilePic")).isEqualTo("");
+        verify(s3).deleteFile("pp/fan.png");
+        ArgumentCaptor<AdminAction> logged = ArgumentCaptor.forClass(AdminAction.class);
+        verify(mongo).insert(logged.capture());
+        assertThat(logged.getValue().getAction()).isEqualTo("REMOVE_PICTURE");
+
+        assertThatThrownBy(() -> service.removeImage("fan-id", "banner", "", boss, now)).hasMessageContaining("nothing");
+        assertThatThrownBy(() -> service.removeImage("fan-id", "bio", "", boss, now))
+            .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.BAD_REQUEST));
+    }
+
+    @Test
+    @DisplayName("deleting any comment as admin is logged with what it said")
+    void deleteComment() {
+        Feat.FeatureMe.Entity.PostComment c = new Feat.FeatureMe.Entity.PostComment();
+        c.setId("c1");
+        c.setPostId("p1");
+        c.setUserName("troll");
+        c.setComment("nasty");
+        when(posts.deleteCommentAsAdmin("c1")).thenReturn(c);
+        service.deleteComment("c1", "harassment", boss, now);
+        ArgumentCaptor<AdminAction> logged = ArgumentCaptor.forClass(AdminAction.class);
+        verify(mongo).insert(logged.capture());
+        assertThat(logged.getValue().getDetail()).contains("nasty");
+
+        when(posts.deleteCommentAsAdmin("gone")).thenReturn(null);
+        assertThatThrownBy(() -> service.deleteComment("gone", "", boss, now))
+            .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.NOT_FOUND));
     }
 }

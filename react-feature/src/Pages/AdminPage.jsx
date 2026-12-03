@@ -3,6 +3,7 @@ import Header from "../Components/Header";
 import Footer from "../Components/Footer";
 import Icon from "../Components/ui/Icon";
 import AdminModeration from "../Components/admin/AdminModeration";
+import ContentReports from "../Components/admin/ContentReports";
 import { closeReport, getMoney, getNumbers, getReports } from "../services/AdminService";
 import { formatCents, saleError } from "../services/SalesService";
 import { REPORT_REASONS } from "../constants/reportReasons";
@@ -236,8 +237,8 @@ function AdminPage() {
 
           <section className="fm-card fm-sales__card" aria-labelledby="fm-admin-reports">
             <div className="fm-admin__section-head">
-              <h2 id="fm-admin-reports" className="fm-sales__card-title"><Icon name="info" />Buyer reports</h2>
-              <div className="fm-segmented" role="tablist" aria-label="Reports">
+              <h2 id="fm-admin-reports" className="fm-sales__card-title"><Icon name="bag" />Buyer reports</h2>
+              <div className="fm-segmented" role="tablist" aria-label="Buyer reports">
                 {[["open", `Open (${openCount})`], ["closed", "Closed"]].map(([key, label]) => (
                   <button
                     key={key}
@@ -269,6 +270,8 @@ function AdminPage() {
               <button type="button" className="fm-btn fm-btn--secondary" onClick={() => loadReports(tab, page + 1)}>Show more</button>
             )}
           </section>
+
+          <ContentReports />
 
           <AdminModeration />
 

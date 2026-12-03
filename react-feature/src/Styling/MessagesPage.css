@@ -757,3 +757,27 @@
     padding: var(--fm-space-2);
   }
 }
+
+/* Report flag beside other people's messages: shown on hover or focus, always on touch screens */
+.fm-msg-row.is-theirs {
+  position: relative;
+}
+
+.fm-msg-row__report {
+  position: absolute;
+  right: -34px;
+  bottom: 2px;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.fm-msg-row:hover .fm-msg-row__report,
+.fm-msg-row__report:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .fm-msg-row__report {
+    opacity: 0.7;
+  }
+}

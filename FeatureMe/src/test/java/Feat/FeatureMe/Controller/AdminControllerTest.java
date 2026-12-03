@@ -45,6 +45,7 @@ class AdminControllerTest {
     @Autowired private MockMvc mockMvc;
     @MockitoBean private AdminService admin;
     @MockitoBean private Feat.FeatureMe.Service.ModerationService moderation;
+    @MockitoBean private Feat.FeatureMe.Service.ContentReportService contentReports;
     @MockitoBean private UserService userService;
     @MockitoBean private JwtService jwtService;
     @MockitoBean private CachedUserDetailsService cachedUserDetailsService;

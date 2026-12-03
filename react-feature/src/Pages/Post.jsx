@@ -12,6 +12,8 @@ import Icon from "../Components/ui/Icon";
 import PlusBadge from "../Components/ui/PlusBadge";
 import api, { getCurrentUserSafe } from "../services/AuthService";
 import { deletePost } from "../services/PostsService";
+import { deletePost as adminDeletePost } from "../services/AdminService";
+import ReportButton from "../Components/ReportButton";
 import { bannerStyle } from "../utils/banner";
 import { formatCents } from "../services/SalesService";
 import { recordView } from "../utils/views";
@@ -59,6 +61,7 @@ function Post() {
   const [analyticsOpen, setAnalyticsOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [adminReason, setAdminReason] = useState("");
   const [deleteError, setDeleteError] = useState(null);
   const [shareLabel, setShareLabel] = useState("Share");
 
@@ -126,6 +129,8 @@ function Post() {
   const pending = Array.isArray(post.pendingFeatures) ? post.pendingFeatures : [];
   const isOwner = currentUser?.userName === author.userName;
   const isPlus = currentUser?.role === "USERPLUS";
+  // Admins can take down anyone's post (logged on the admin page)
+  const adminDelete = Boolean(currentUser?.admin) && !isOwner;
   // post.likes is only the 10 most recent; adjust the real total by what changed on this page
   const initialLikes = Array.isArray(post.likes) ? post.likes.length : 0;
   const likeTotal = Math.max(0, (post.totalLikes ?? initialLikes) + likes.length - initialLikes);
@@ -165,8 +170,13 @@ function Post() {
     setDeleting(true);
     setDeleteError(null);
     try {
-      await deletePost(post.id);
-      window.location.href = `/profile/${author.userName}`;
+      if (adminDelete) {
+        await adminDeletePost(post.id, adminReason.trim());
+        window.location.href = "/admin";
+      } else {
+        await deletePost(post.id);
+        window.location.href = `/profile/${author.userName}`;
+      }
     } catch (err) {
       console.error("Error deleting post:", err);
       setDeleteError("Couldn't delete the post. Try again.");
@@ -228,11 +238,14 @@ function Post() {
                     </a>
                   )
                 )}
-                {isOwner && (
+                {(isOwner || adminDelete) && (
                   <button type="button" className="fm-btn fm-btn--secondary fm-track__on-media fm-track__delete" onClick={() => setDeleteOpen(true)}>
                     <Icon name="trash" size={18} />
-                    Delete
+                    {adminDelete ? "Delete (admin)" : "Delete"}
                   </button>
+                )}
+                {currentUser && !isOwner && (
+                  <ReportButton type="POST" targetId={post.id} subject="this track" className="fm-track__on-media" />
                 )}
               </div>
             </div>
@@ -402,7 +415,18 @@ function Post() {
       >
         <p className="fm-track__dialog-text">
           <strong>{post.title}</strong> and its likes and comments will be removed for good. This can&apos;t be undone.
+          {adminDelete && ` It's @${author.userName}'s post; buyers keep their files and licences.`}
         </p>
+        {adminDelete && (
+          <input
+            className="fm-input"
+            maxLength={500}
+            placeholder="Reason (optional, only admins see it)"
+            aria-label="Reason for deleting"
+            value={adminReason}
+            onChange={(e) => setAdminReason(e.target.value)}
+          />
+        )}
         {deleteError && <p className="fm-field__error" role="alert">{deleteError}</p>}
       </Dialog>
     </div>

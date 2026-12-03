@@ -616,3 +616,46 @@ textarea.fm-input {
   box-shadow: var(--fm-focus-ring);
   outline: none;
 }
+
+/* Report button and form (Components/ReportButton.jsx) */
+.fm-report-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--fm-radius-sm, 6px);
+  background: transparent;
+  color: var(--fm-muted);
+  cursor: pointer;
+}
+
+.fm-report-btn:hover,
+.fm-report-btn:focus-visible {
+  color: var(--fm-text);
+  background: var(--fm-surface-2);
+}
+
+.fm-report-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fm-space-2);
+}
+
+.fm-report-form__reasons {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fm-space-2);
+  margin: 0 0 var(--fm-space-2);
+  padding: 0;
+  border: 0;
+}
+
+.fm-report-form__reason {
+  display: flex;
+  align-items: center;
+  gap: var(--fm-space-2);
+  cursor: pointer;
+}

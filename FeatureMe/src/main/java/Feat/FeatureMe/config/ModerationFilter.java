@@ -18,8 +18,8 @@ import jakarta.servlet.http.HttpServletResponse;
 /**
  * Runs after the login is read. Banned accounts can only ask who they are
  * (/api/user/me answers role BANNED, which makes the web and iOS apps log
- * out). Timed-out accounts can look around but not post, comment, message,
- * like, follow or buy until the timeout ends.
+ * out). Timed-out accounts can look around (and report others) but not post,
+ * comment, message, like, follow or buy until the timeout ends.
  */
 public class ModerationFilter extends OncePerRequestFilter {
 
@@ -58,7 +58,8 @@ public class ModerationFilter extends OncePerRequestFilter {
         if (path.startsWith("/api/user/auth/")) return true; // logging out
         if (r.banned()) return "GET".equals(method) && "/api/user/me".equals(path);
         if ("GET".equals(method) || "HEAD".equals(method) || "OPTIONS".equals(method)) return true;
-        // Counting plays and downloads isn't posting anything
-        return "POST".equals(method) && (path.startsWith("/api/posts/view/") || path.startsWith("/api/posts/download/"));
+        // Counting plays and downloads isn't posting anything, and they can still report people
+        return "POST".equals(method) && (path.startsWith("/api/posts/view/") || path.startsWith("/api/posts/download/")
+            || path.equals("/api/reports"));
     }
 }

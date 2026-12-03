@@ -18,6 +18,8 @@ import PlusBadge from '../Components/ui/PlusBadge';
 import Dialog from '../Components/ui/Dialog';
 import Pagination from '../Components/ui/Pagination';
 import { bannerStyle } from '../utils/banner';
+import ReportButton from '../Components/ReportButton';
+import AdminProfileTools from '../Components/admin/AdminProfileTools';
 
 export default function Profile() {
   const { username } = useParams();
@@ -492,6 +494,13 @@ export default function Profile() {
                       <Icon name="message" size={18} />
                       Message
                     </button>
+                    <ReportButton type="PROFILE" targetId={user.userName} subject={`@${user.userName}'s profile`} />
+                    {currentUser.admin && (
+                      <AdminProfileTools
+                        user={user}
+                        onRemoved={(which) => setUser((prev) => (prev ? { ...prev, [which]: '' } : prev))}
+                      />
+                    )}
                   </>
                 ) : isOwnProfile ? (
                   <button type="button" className="fm-btn fm-btn--secondary" onClick={() => setIsEditing(true)}>

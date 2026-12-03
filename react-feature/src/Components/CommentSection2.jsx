@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef } from "react";
 import api, { getCurrentUser } from "../services/AuthService";
 import { deleteComment } from "../services/PostsService";
+import { adminDeleteComment } from "../services/AdminService";
+import ReportButton from "./ReportButton";
 import Icon from "./ui/Icon";
 import "./CommentSection2.css";
 
@@ -177,6 +179,12 @@ function CommentSection2({
   //   }
   // };
 
+  const deleteLabel = (comment) => {
+    if (currentUser.userName === comment.userName) return "Delete your comment";
+    if (postAuthor && currentUser.userName === postAuthor.userName) return "Delete comment (as post author)";
+    return `Delete @${comment.userName}'s comment (admin)`;
+  };
+
   const handleDeleteComment = async (comment) => {
     if (!currentUser || !comment.id) {
       console.error('Cannot delete comment: missing user or comment ID');
@@ -186,7 +194,11 @@ function CommentSection2({
     setDeletingComment(comment.id);
     
     try {
-      await deleteComment(comment.id);
+      const mayDelete = currentUser.userName === comment.userName
+        || (postAuthor && currentUser.userName === postAuthor.userName);
+      // Admins can delete anyone's comment (logged on the admin page)
+      if (mayDelete) await deleteComment(comment.id);
+      else await adminDeleteComment(comment.id, "");
       
       const postRes = await api.get(`/posts/get/id/${postId}`);
       if (postRes.data && postRes.data.comments) {
@@ -288,13 +300,16 @@ function CommentSection2({
                 </button>
               )} */}
               
-              {currentUser && comment.id && (currentUser.userName === comment.userName || (postAuthor && currentUser.userName === postAuthor.userName)) && (
+              {currentUser && comment.id && currentUser.userName !== comment.userName && (
+                <ReportButton type="COMMENT" targetId={comment.id} subject={`@${comment.userName}'s comment`} iconOnly />
+              )}
+              {currentUser && comment.id && (currentUser.userName === comment.userName || (postAuthor && currentUser.userName === postAuthor.userName) || currentUser.admin) && (
                 <button
                   className="cs2-delete-btn"
                   onClick={() => handleDeleteComment(comment)}
                   disabled={deletingComment === comment.id}
-                  title={currentUser.userName === comment.userName ? "Delete your comment" : "Delete comment (as post author)"}
-                  aria-label={currentUser.userName === comment.userName ? "Delete your comment" : "Delete comment (as post author)"}
+                  title={deleteLabel(comment)}
+                  aria-label={deleteLabel(comment)}
                 >
                   {deletingComment === comment.id ? '...' : <Icon name="trash" size={16} />}
                 </button>

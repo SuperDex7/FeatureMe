@@ -604,14 +604,26 @@ public class PostsService {
     }
 
 
+    /** Its author, or the author of the post it's on, can delete a comment */
     public boolean deleteCommentById(String commentId, String userName) {
-        // Use PostCommentService to delete the comment by ID
-        PostComment deletedComment = postCommentService.deleteCommentById(commentId, userName);
-        if (deletedComment == null) {
-            // Comment not found or user not authorized
-            return false;
-        }
+        PostComment comment = postCommentService.findById(commentId).orElse(null);
+        if (comment == null || userName == null) return false;
+        boolean own = userName.equals(comment.getUserName());
+        boolean onOwnPost = !own && postsRepository.findById(comment.getPostId()).map(Posts::getAuthor)
+            .map(author -> userName.equals(author.getUserName())).orElse(false);
+        if (!own && !onOwnPost) return false;
+        return afterCommentDeleted(postCommentService.remove(commentId));
+    }
 
+    /** Admins (see ModerationService): any comment */
+    public PostComment deleteCommentAsAdmin(String commentId) {
+        PostComment deleted = postCommentService.remove(commentId);
+        afterCommentDeleted(deleted);
+        return deleted;
+    }
+
+    private boolean afterCommentDeleted(PostComment deletedComment) {
+        if (deletedComment == null) return false;
         String postId = deletedComment.getPostId();
         atomicUpdates.incPost(postId, "totalComments", -1);
 

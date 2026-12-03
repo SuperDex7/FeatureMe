@@ -82,26 +82,17 @@ public class PostCommentService {
                 .collect(Collectors.toList());
     }
     
-    /**
-     * Delete a specific comment by comment ID
-     * Returns the deleted comment for cleanup purposes, or null if not found/unauthorized
-     */
-    public PostComment deleteCommentById(String commentId, String userName) {
-        Optional<PostComment> commentOpt = postCommentRepository.findById(commentId);
-        
-        if (commentOpt.isPresent()) {
-            PostComment comment = commentOpt.get();
-            
-            // Verify the user owns this comment
-            if (comment.getUserName().equals(userName)) {
-                postCommentRepository.deleteById(commentId);
-                return comment;
-            }
-        }
-        
-        return null;
+    public Optional<PostComment> findById(String commentId) {
+        return postCommentRepository.findById(commentId);
     }
-    
+
+    /** Deletes it whoever wrote it (callers check who may) */
+    public PostComment remove(String commentId) {
+        Optional<PostComment> comment = postCommentRepository.findById(commentId);
+        comment.ifPresent(c -> postCommentRepository.deleteById(commentId));
+        return comment.orElse(null);
+    }
+
     /**
      * Delete all comments for a post (when post is deleted)
      */

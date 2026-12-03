@@ -168,3 +168,52 @@
   font-size: var(--fm-text-sm);
   overflow-wrap: anywhere;
 }
+
+.fm-admin__snapshot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fm-space-2);
+  padding: var(--fm-space-3);
+  background: var(--fm-surface-2);
+  border-radius: var(--fm-radius-md);
+}
+
+.fm-admin__snapshot p {
+  margin: 0;
+}
+
+.fm-admin__images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fm-space-2);
+}
+
+.fm-admin__images img {
+  display: block;
+  width: 96px;
+  height: 96px;
+  object-fit: cover;
+  border-radius: var(--fm-radius-md);
+}
+
+.fm-admin__images img.is-banner {
+  width: 240px;
+  max-width: 100%;
+}
+
+.fm-admin__context {
+  list-style: none;
+  margin: 0;
+  padding: var(--fm-space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--fm-space-2);
+  background: var(--fm-surface-2);
+  border-radius: var(--fm-radius-md);
+  font-size: var(--fm-text-sm);
+}
+
+.fm-admin__context li.is-reported {
+  padding-left: var(--fm-space-2);
+  border-left: 3px solid var(--fm-danger);
+}

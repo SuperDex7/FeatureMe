@@ -22,6 +22,9 @@ const ACTION_LABELS = {
   HOLD_POST: "took off sale",
   RELEASE_POST: "put back on sale",
   DELETE_POST: "deleted",
+  DELETE_COMMENT: "deleted a comment by",
+  REMOVE_PICTURE: "removed the profile picture of",
+  REMOVE_BANNER: "removed the banner of",
 };
 
 const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }) : "");
@@ -421,7 +424,9 @@ function ActionLog({ version }) {
             <li key={a.id}>
               <span className="fm-sales__muted">{when(a.at)} · </span>
               @{a.byUserName} {ACTION_LABELS[a.action] || a.action}{" "}
-              {a.targetType === "USER" ? `@${a.targetName}` : <a href={`/post/${a.targetId}`}>{a.targetName || "a post"}</a>}
+              {a.targetType === "USER" ? `@${a.targetName}`
+                : a.targetType === "COMMENT" ? a.targetName
+                  : <a href={`/post/${a.targetId}`}>{a.targetName || "a post"}</a>}
               {a.detail && <span className="fm-sales__muted"> ({a.detail})</span>}
               {a.reason && <span className="fm-sales__muted">: <span className="fm-admin__note">{a.reason}</span></span>}
             </li>
