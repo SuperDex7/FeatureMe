@@ -60,18 +60,14 @@ class IAPService {
       // Note: IAP requires native code, so it won't work in Expo Go
       // Users need to use a development build (EAS Build) or production build
 
-      console.log('[IAP] Starting initialization...');
-      console.log('[IAP] Platform:', Platform.OS);
       
       // Get product IDs based on platform
       const productIds = Platform.OS === 'ios' 
         ? Object.values(PRODUCT_IDS.ios)
         : Object.values(PRODUCT_IDS.android);
       
-      console.log('[IAP] Requesting products:', productIds);
 
       // Connect to store with timeout
-      console.log('[IAP] Connecting to App Store...');
       // expo-iap uses StoreKit 2: every purchase carries Apple's signed
       // transaction (purchaseToken), which the server verifies itself
       const connectionPromise = initConnection();
@@ -80,10 +76,8 @@ class IAPService {
       );
       
       await Promise.race([connectionPromise, timeoutPromise]);
-      console.log('[IAP] ✓ Connected to App Store');
 
       // Load available products with timeout
-      console.log('[IAP] Fetching products from App Store...');
       const productsPromise = fetchProducts({ skus: productIds, type: 'subs' })
         // The screen reads the older field names
         .then((items) => (items || []).map((item) => ({
@@ -98,33 +92,14 @@ class IAPService {
       
       const products = await Promise.race([productsPromise, productsTimeoutPromise]);
       
-      console.log('[IAP] ✓ Received products:', products.length);
-      if (products.length > 0) {
-        products.forEach(p => {
-          console.log(`[IAP]   - ${p.productId}: ${p.localizedTitle} (${p.localizedPrice})`);
-        });
-      } else {
-        console.warn('[IAP] ⚠️ No products returned. Possible causes:');
-        console.warn('[IAP]   1. Product IDs don\'t match App Store Connect:', productIds);
-        console.warn('[IAP]   2. Products not approved/available for this app version');
-        console.warn('[IAP]   3. Products not associated with the app version in App Store Connect');
-        console.warn('[IAP]   4. Sandbox account not signed in (TestFlight)');
-        console.warn('[IAP]   5. Products still in review');
-      }
-      
       this.products = products;
       this.isInitialized = true;
       this.listenForTransactions();
 
-      if (products.length === 0) {
-        console.warn('[IAP] ⚠️ No IAP products found. Make sure:');
-        console.warn('[IAP]   - Product IDs match exactly: com.featureme.app.plus.monthly, com.featureme.app.plus.yearly');
-        console.warn('[IAP]   - Products are approved in App Store Connect');
-        console.warn('[IAP]   - Products are associated with the app version');
-        console.warn('[IAP]   - You are signed in with a sandbox Apple ID (TestFlight)');
-        // Return success but with empty products - let the UI handle this
-      } else {
-        console.log('[IAP] ✓ Initialization successful');
+      if (products.length === 0 && __DEV__) {
+        // Check: product IDs match App Store Connect, products are approved and
+        // attached to this version, and a sandbox Apple Account is signed in
+        console.warn('[IAP] No products returned for', productIds);
       }
 
       return { success: true, products };

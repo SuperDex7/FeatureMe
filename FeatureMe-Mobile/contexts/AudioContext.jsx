@@ -1,236 +1,109 @@
-import React, { createContext, useContext, useState, useRef, useEffect, useCallback } from 'react';
-import { useAudioPlayer, setAudioModeAsync } from 'expo-audio';
+// One audio player for the whole app. The mini player and the full player read from here.
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Platform } from 'react-native';
+import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
+import { addView } from '../services/content';
 
-const AudioContext = createContext();
+const AudioContext = createContext(null);
 
-export const useAudio = () => {
-  const context = useContext(AudioContext);
-  if (!context) {
-    throw new Error('useAudio must be used within an AudioProvider');
-  }
-  return context;
-};
+export function useAudio() {
+  const value = useContext(AudioContext);
+  if (!value) throw new Error('useAudio must be used inside AudioProvider');
+  return value;
+}
 
-export const AudioProvider = ({ children }) => {
-  const [currentTrack, setCurrentTrack] = useState(null);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [position, setPosition] = useState(0);
-  const [duration, setDuration] = useState(0);
-  const [volume, setVolume] = useState(1);
-  const [isPlayerVisible, setIsPlayerVisible] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
-  const [isSeeking, setIsSeeking] = useState(false);
-  
-  const positionUpdateInterval = useRef(null);
-  const audioPlayerInstance = useRef(null);
+export function AudioProvider({ children }) {
+  const player = useAudioPlayer(null, { updateInterval: 250 });
+  const status = useAudioPlayerStatus(player);
+  const [track, setTrack] = useState(null); // the post being played
+  const [error, setError] = useState(null);
+  const viewed = useRef(new Set());
 
-  const audioPlayer = useAudioPlayer();
-
-  // Configure audio mode for speaker playback (not earpiece) and background playback
   useEffect(() => {
-    const configureAudioMode = async () => {
-      try {
-        await setAudioModeAsync({
-          playsInSilentMode: true, // Required for staysActiveInBackground on iOS
-          staysActiveInBackground: true,
-          allowsRecording: false,
-          shouldPlayInBackground: true,
-          shouldRouteThroughEarpiece: false, // Play through speaker, not earpiece
-          interruptionMode: 'mixWithOthers',
-          interruptionModeAndroid: 'doNotMix',
-        });
-      } catch (error) {
-        console.error('Error configuring audio mode:', error);
-      }
-    };
-    configureAudioMode();
+    setAudioModeAsync({
+      playsInSilentMode: true,
+      shouldPlayInBackground: true,
+      shouldRouteThroughEarpiece: false,
+      interruptionMode: 'doNotMix', // pause other apps' music, as music apps do
+      allowsRecording: false,
+    }).catch(() => {});
   }, []);
 
+  // Back to the start when a track ends, so Play starts it again
   useEffect(() => {
-    if (audioPlayer) {
-      audioPlayerInstance.current = audioPlayer;
+    if (status.didJustFinish) {
+      player.pause();
+      Promise.resolve(player.seekTo(0)).catch(() => {});
     }
-  }, [audioPlayer]);
+  }, [status.didJustFinish, player]);
 
-  useEffect(() => {
-    if (audioPlayer) {
-      audioPlayer.loop = false;
-      audioPlayer.volume = volume;
-    }
-  }, [audioPlayer, volume]);
-
-  // Update position periodically
-  useEffect(() => {
-    if (isPlaying && audioPlayer) {
-      positionUpdateInterval.current = setInterval(() => {
-        if (audioPlayer.currentTime !== null) {
-          setPosition(audioPlayer.currentTime);
-          
-          // Update duration if available and different
-          if (audioPlayer.duration && audioPlayer.duration > 0) {
-            setDuration(prevDuration => {
-              // Only update if the new duration is significantly different (more than 0.1 seconds)
-              if (Math.abs(prevDuration - audioPlayer.duration) > 0.1) {
-                return audioPlayer.duration;
-              }
-              return prevDuration;
-            });
-          }
-          
-          if (audioPlayer.duration && audioPlayer.currentTime >= audioPlayer.duration) {
-            setIsPlaying(false);
-            setPosition(0);
-          }
-        }
-      }, 100);
-    } else {
-      if (positionUpdateInterval.current) {
-        clearInterval(positionUpdateInterval.current);
-      }
-    }
-
-    return () => {
-      if (positionUpdateInterval.current) {
-        clearInterval(positionUpdateInterval.current);
-      }
-    };
-  }, [isPlaying, audioPlayer]);
-
-  const playTrack = useCallback(async (track) => {
+  const lockScreen = useCallback((post) => {
+    if (Platform.OS !== 'ios') return; // Android needs a native config change first
     try {
-      setIsLoading(true);
-      
-      // If same track is already playing, just toggle play/pause
-      if (currentTrack && currentTrack.id === track.id && audioPlayer) {
-        if (isPlaying) {
-          await pauseTrack();
-        } else {
-          await resumeTrack();
-        }
-        setIsPlayerVisible(true);
-        setIsLoading(false);
-        return Promise.resolve();
-      }
-
-      if (!track.music || !audioPlayer) {
-        setIsLoading(false);
-        return Promise.reject(new Error('No audio URL or player available'));
-      }
-
-      // Load new track
-      audioPlayer.replace(track.music);
-      await audioPlayer.play();
-      
-      setCurrentTrack(track);
-      setIsPlaying(true);
-      setIsPlayerVisible(true);
-      
-      setIsLoading(false);
-      
-    } catch (error) {
-      console.error('Error playing track:', error);
-      setIsLoading(false);
-      throw error;
+      player.setActiveForLockScreen(true, {
+        title: post.title,
+        artist: post.author?.userName,
+      }, { showSeekForward: true, showSeekBackward: true });
+    } catch {
+      // Lock screen controls are a nice-to-have
     }
-  }, [currentTrack, isPlaying, audioPlayer, pauseTrack, resumeTrack]);
+  }, [player]);
 
-  const pauseTrack = useCallback(async () => {
-    if (audioPlayer && isPlaying) {
-      audioPlayer.pause();
-      setIsPlaying(false);
+  /** Play a post, or pause/resume it if it's already loaded */
+  const play = useCallback((post) => {
+    if (!post?.music) {
+      setError("This track can't be played.");
+      return;
     }
-  }, [audioPlayer, isPlaying]);
-
-  const resumeTrack = useCallback(async () => {
-    if (audioPlayer && !isPlaying) {
-      audioPlayer.play();
-      setIsPlaying(true);
-      setIsPlayerVisible(true);
+    setError(null);
+    if (track?.id === post.id) {
+      if (status.playing) player.pause();
+      else player.play();
+      return;
     }
-  }, [audioPlayer, isPlaying]);
-
-  const stopTrack = useCallback(async () => {
-    if (audioPlayer) {
-      audioPlayer.pause();
-      setIsPlaying(false);
-      setPosition(0);
-      setCurrentTrack(null);
+    player.replace({ uri: post.music });
+    player.play();
+    setTrack(post);
+    lockScreen(post);
+    if (!post.noView && !viewed.current.has(post.id)) {
+      viewed.current.add(post.id);
+      addView(post.id);
     }
-  }, [audioPlayer]);
+  }, [track, status.playing, player, lockScreen]);
 
-  const seekTo = useCallback(async (timeInSeconds) => {
-    if (audioPlayer && duration > 0) {
-      setIsSeeking(true);
-      
-      try {
-        audioPlayer.seekTo(timeInSeconds);
-        setPosition(timeInSeconds);
-      } catch (error) {
-        console.error('Error seeking:', error);
-      } finally {
-        setTimeout(() => {
-          setIsSeeking(false);
-        }, 500);
-      }
-    }
-  }, [audioPlayer, duration]);
+  const toggle = useCallback(() => {
+    if (!track) return;
+    if (status.playing) player.pause();
+    else player.play();
+  }, [track, status.playing, player]);
 
-  const setVolumeLevel = useCallback(async (newVolume) => {
-    const clampedVolume = Math.max(0, Math.min(1, newVolume));
-    setVolume(clampedVolume);
-    
-    if (audioPlayer) {
-      audioPlayer.volume = clampedVolume;
-    }
-  }, [audioPlayer]);
+  const seek = useCallback((seconds) => {
+    const max = status.duration || 0;
+    player.seekTo(Math.max(0, Math.min(max, seconds)));
+  }, [player, status.duration]);
 
-  const hidePlayer = useCallback(async () => {
-    // Pause and reset state when hiding player
-    if (audioPlayer) {
-      audioPlayer.pause();
-      setIsPlaying(false);
-      setPosition(0);
-    }
-    setIsPlayerVisible(false);
-  }, [audioPlayer]);
+  const skip = useCallback((delta) => seek((status.currentTime || 0) + delta), [seek, status.currentTime]);
 
-  const showPlayer = useCallback(() => {
-    if (currentTrack) {
-      setIsPlayerVisible(true);
-    }
-  }, [currentTrack]);
+  const stop = useCallback(() => {
+    player.pause();
+    try { player.setActiveForLockScreen(false); } catch { /* not active */ }
+    setTrack(null);
+  }, [player]);
 
-  const togglePlayPause = useCallback(async () => {
-    if (isPlaying) {
-      await pauseTrack();
-    } else {
-      await resumeTrack();
-    }
-  }, [isPlaying, pauseTrack, resumeTrack]);
+  const value = useMemo(() => ({
+    track,
+    playing: status.playing,
+    buffering: Boolean(track) && (status.isBuffering || !status.isLoaded),
+    position: status.currentTime || 0,
+    duration: status.duration || 0,
+    error,
+    play,
+    toggle,
+    seek,
+    skip,
+    stop,
+    isCurrent: (post) => Boolean(post && track && post.id === track.id),
+  }), [track, status, error, play, toggle, seek, skip, stop]);
 
-  const value = {
-    currentTrack,
-    isPlaying,
-    position,
-    duration,
-    volume,
-    isPlayerVisible,
-    isLoading,
-    
-    playTrack,
-    pauseTrack,
-    resumeTrack,
-    stopTrack,
-    seekTo,
-    setVolumeLevel,
-    hidePlayer,
-    showPlayer,
-    togglePlayPause,
-  };
-
-  return (
-    <AudioContext.Provider value={value}>
-      {children}
-    </AudioContext.Provider>
-  );
-};
+  return <AudioContext.Provider value={value}>{children}</AudioContext.Provider>;
+}

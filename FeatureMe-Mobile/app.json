@@ -6,7 +6,7 @@
     "orientation": "portrait",
     "icon": "./assets/images/PNGs/Logo-Gradient.png",
     "scheme": "featurememobile",
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "dark",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.featureme.app",
@@ -16,7 +16,7 @@
         "applinks:www.featureme.co"
       ],
       "infoPlist": {
-        "NSPhotoLibraryUsageDescription": "This app needs access to your photo library to upload profile pictures and banners.",
+        "NSPhotoLibraryUsageDescription": "FeatureMe uses your photo library so you can pick a profile picture or banner, or send a photo in a message.",
         "NSPhotoLibraryAddUsageDescription": "This app needs access to save images to your photo library.",
         "NSCameraUsageDescription": "This app needs access to your camera to take photos for your profile.",
         "NSMicrophoneUsageDescription": "This app needs access to your microphone for audio features.",
@@ -36,7 +36,7 @@
       "predictiveBackGestureEnabled": false
     },
     "web": {
-      "output": "static",
+      "output": "single",
       "favicon": "./assets/images/PNGs/Logo-Gradient.png"
     },
     "plugins": [
@@ -47,9 +47,9 @@
           "image": "./assets/images/PNGs/Logo-Gradient.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#ffffff",
+          "backgroundColor": "#0e0f13",
           "dark": {
-            "backgroundColor": "#000000"
+            "backgroundColor": "#0e0f13"
           }
         }
       ],

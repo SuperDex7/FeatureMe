@@ -1,214 +1,69 @@
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider, useRouter } from 'expo-router';
+import React, { useEffect } from 'react';
+import { View } from 'react-native';
+import { Stack, ThemeProvider } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import 'react-native-reanimated';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import * as Linking from 'expo-linking';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { AudioProvider } from '../contexts/AudioContext';
+import { SheetHost } from '../components/Sheets';
+import { colors, navTheme } from '../theme';
+import { restoreSession, useSession } from '../services/session';
+import '../services/notifications'; // starts live updates when someone logs in
 
-import { useColorScheme } from '@/hooks/use-color-scheme';
-import { AudioProvider, useAudio } from '../contexts/AudioContext';
-import CentralizedAudioPlayer from '../components/CentralizedAudioPlayer';
-import { useEffect, useState } from 'react';
-import { getCurrentUser } from '../services/api';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import api from '../services/api';
-
-export const unstable_settings = {
-  anchor: '(tabs)',
-};
-
-function GlobalAudioPlayer() {
-  const { 
-    currentTrack, 
-    isPlaying, 
-    isPlayerVisible,
-    position, 
-    duration, 
-    hidePlayer,
-    togglePlayPause, 
-    seekTo, 
-    setVolumeLevel 
-  } = useAudio();
-  const [currentUser, setCurrentUser] = useState(null);
-
-  useEffect(() => {
-    const fetchUser = async () => {
-      try {
-        const user = await getCurrentUser();
-        setCurrentUser(user);
-      } catch (error) {
-        // User not logged in
-        setCurrentUser(null);
-      }
-    };
-    fetchUser();
-  }, []);
-
-  return (
-    <CentralizedAudioPlayer
-      isVisible={isPlayerVisible}
-      currentTrack={currentTrack}
-      onClose={hidePlayer}
-      onPlayPause={togglePlayPause}
-      isPlaying={isPlaying}
-      position={position}
-      duration={duration}
-      volume={1}
-      onVolumeChange={setVolumeLevel}
-      onSeek={seekTo}
-      currentUser={currentUser}
-    />
-  );
-}
-
-function UniversalLinkHandler() {
-  const router = useRouter();
-
-  useEffect(() => {
-    // Handle initial URL when app opens from a link
-    const handleInitialURL = async () => {
-      const initialUrl = await Linking.getInitialURL();
-      if (initialUrl) {
-        handleDeepLink(initialUrl);
-      }
-    };
-
-    // Handle URLs when app is already running
-    const subscription = Linking.addEventListener('url', (event) => {
-      handleDeepLink(event.url);
-    });
-
-    handleInitialURL();
-
-    return () => {
-      subscription.remove();
-    };
-  }, []);
-
-  const handleDeepLink = (url) => {
-    try {
-      // Parse the URL
-      const parsedUrl = Linking.parse(url);
-      const { hostname, path } = parsedUrl;
-
-      // Only handle featureme.co links
-      if (hostname === 'featureme.co' || hostname === 'www.featureme.co') {
-        const pathSegments = path?.split('/').filter(Boolean) || [];
-
-        if (pathSegments.length === 0) {
-          // Root path - navigate to index
-          router.replace('/');
-          return;
-        }
-
-        const [firstSegment, ...rest] = pathSegments;
-
-        switch (firstSegment) {
-          case 'login':
-            router.replace('/login');
-            break;
-          case 'signup':
-            router.replace('/signup');
-            break;
-          case 'post':
-            // /post/:id
-            if (rest.length > 0) {
-              router.replace(`/post/${rest[0]}`);
-            }
-            break;
-          case 'profile':
-            // /profile/:username
-            if (rest.length > 0) {
-              router.replace(`/profile/${rest[0]}`);
-            }
-            break;
-          default:
-            // Unknown path - navigate to index
-            router.replace('/');
-        }
-      }
-    } catch (error) {
-      console.error('Error handling deep link:', error);
-    }
-  };
-
-  return null;
-}
-
-function TokenValidator() {
-  const router = useRouter();
-  
-  useEffect(() => {
-    const validateTokenOnStartup = async () => {
-      try {
-        // Check if token exists
-        const token = await AsyncStorage.getItem('authToken');
-        if (!token) {
-          // No token, user is not logged in - this is fine
-          return;
-        }
-        
-        // Token exists, validate it by calling /user/me
-        try {
-          const response = await api.get('/user/me');
-          // If we get here, token is valid
-          return;
-        } catch (error) {
-          // Only a 401 means the saved login is no longer accepted. A 403,
-          // server error or no connection says nothing about the login,
-          // so keep it and let the screens retry.
-          if (error.response?.status === 401) {
-            await AsyncStorage.removeItem('authToken');
-            delete api.defaults.headers.common['Authorization'];
-            router.replace('/login');
-          }
-        }
-      } catch (error) {
-        console.error('Token validation error:', error);
-        // On any error, clear token to be safe
-        await AsyncStorage.removeItem('authToken');
-        delete api.defaults.headers.common['Authorization'];
-      }
-    };
-    
-    validateTokenOnStartup();
-  }, [router]);
-  
-  return null;
-}
+SplashScreen.preventAutoHideAsync().catch(() => {});
 
 export default function RootLayout() {
-  const colorScheme = useColorScheme();
+  const { status } = useSession();
+
+  useEffect(() => {
+    restoreSession().catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (status !== 'loading') SplashScreen.hideAsync().catch(() => {});
+  }, [status]);
+
+  // While a saved login is checked the splash screen stays up. The navigator waits too,
+  // so a link that opened the app (featureme.co/post/...) lands on the right screen.
+  if (status === 'loading') return <View style={{ flex: 1, backgroundColor: colors.bg }} />;
+  const loggedIn = status === 'in';
+  const modal = { presentation: 'modal' };
 
   return (
-    <SafeAreaProvider>
-      <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-        <AudioProvider>
-          <TokenValidator />
-          <UniversalLinkHandler />
-          <Stack>
-            <Stack.Screen name="index" options={{ headerShown: false }} />
-            <Stack.Screen name="login" options={{headerShown: false}} />
-            <Stack.Screen name="signup" options={{headerShown: false}} />
-            <Stack.Screen name="main-app" options={{headerShown: false}} />
-            <Stack.Screen name="homepage" options={{headerShown: false}} />
-            <Stack.Screen name="post" options={{ headerShown: false }} />
-            <Stack.Screen name="feed" options={{ headerShown: false }} />
-            <Stack.Screen name="spotlight" options={{ headerShown: false }} />
-            <Stack.Screen name="my-posts" options={{ headerShown: false }} />
-            <Stack.Screen name="liked-posts" options={{ headerShown: false }} />
-            <Stack.Screen name="profile" options={{ headerShown: false }} />
-            <Stack.Screen name="profile/[username]" options={{ headerShown: false }} />
-            <Stack.Screen name="post/[id]" options={{ headerShown: false }} />
-            <Stack.Screen name="create-post" options={{ headerShown: false }} />
-            <Stack.Screen name="user-search" options={{ headerShown: false }} />
-            <Stack.Screen name="messages" options={{ headerShown: false }} />
-            <Stack.Screen name="subscription" options={{ headerShown: false }} />
-            <Stack.Screen name="pending-features" options={{ headerShown: false }} />
-          </Stack>
-          <GlobalAudioPlayer />
-          <StatusBar style="auto" />
-        </AudioProvider>
-      </ThemeProvider>
-    </SafeAreaProvider>
+    <GestureHandlerRootView style={{ flex: 1, backgroundColor: colors.bg }}>
+      <SafeAreaProvider>
+        <ThemeProvider value={navTheme}>
+          <AudioProvider>
+            <StatusBar style="light" />
+            <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
+              <Stack.Protected guard={loggedIn}>
+                <Stack.Screen name="(tabs)" />
+                <Stack.Screen name="post/[id]" />
+                <Stack.Screen name="profile/[username]" />
+                <Stack.Screen name="people/[username]" />
+                <Stack.Screen name="chat/[id]" />
+                <Stack.Screen name="new-chat" options={modal} />
+                <Stack.Screen name="activity" />
+                <Stack.Screen name="create-post" options={modal} />
+                <Stack.Screen name="player" options={{ presentation: 'modal', gestureDirection: 'vertical' }} />
+                <Stack.Screen name="edit-profile" options={modal} />
+                <Stack.Screen name="settings" />
+                <Stack.Screen name="liked" />
+                <Stack.Screen name="subscription" />
+              </Stack.Protected>
+              {/* Logged-out screens send you to the feed themselves once you're in */}
+              <Stack.Screen name="index" />
+              <Stack.Screen name="login" />
+              <Stack.Screen name="signup" />
+              <Stack.Screen name="forgot-password" />
+              <Stack.Screen name="open-website" />
+              <Stack.Screen name="+not-found" />
+            </Stack>
+            <SheetHost />
+          </AudioProvider>
+        </ThemeProvider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }
