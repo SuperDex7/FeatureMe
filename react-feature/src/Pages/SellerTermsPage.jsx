@@ -75,7 +75,6 @@ function SellerTermsPage() {
               <li>You set the price of each licence. FeatureMe keeps 15% of it and you get 85%.</li>
               <li>Buyers also pay a service fee on top. It goes towards card processing, and FeatureMe keeps any difference. It doesn&apos;t come out of your share.</li>
               <li>FeatureMe holds your money from each sale for at least 7 days, then sends it to your Stripe account, which pays it out to your bank. We hold it longer while the buyer&apos;s payment is disputed, and Stripe may hold it longer too.</li>
-              <li>Buyers can also buy leases in the FeatureMe iPhone app, through Apple. You get the same share as on the website; any higher price in the app covers Apple&apos;s commission. Apple pays FeatureMe about a month after a sale, so your money from an in-app sale is sent 45 days after it. Exclusives are only sold on the website.</li>
               <li>You&apos;re responsible for your own income tax. Stripe or FeatureMe may have to report what you earn to the tax authorities and send you a tax form.</li>
               <li>If we change our percentage, the new one only applies to later sales.</li>
             </ul>
@@ -87,7 +86,6 @@ function SellerTermsPage() {
               <li>We may refund a buyer under the <a href="/buyer-terms#refunds">refund policy</a>, for example if a file is broken, isn&apos;t what your post described, or wasn&apos;t yours to sell.</li>
               <li>When a sale is refunded, you don&apos;t get your share of it, and if it was already sent to you it&apos;s taken back. The buyer&apos;s licence ends. If it was an exclusive, your post goes back on sale.</li>
               <li>If a buyer disputes a payment with their bank and wins, your share of it can be taken back too.</li>
-              <li>Apple decides refunds for purchases made in the iPhone app. If Apple refunds one, your share of it is taken back the same way.</li>
               <li>If your Stripe balance doesn&apos;t cover what you owe back, it can come out of your later sales, or we may ask you to repay it.</li>
             </ul>
           </section>

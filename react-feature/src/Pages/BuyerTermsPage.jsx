@@ -62,10 +62,6 @@ function BuyerTermsPage() {
               <li>The money goes back to the card or account you paid with. Your bank may take several days to show it.</li>
               <li>Your licence ends. You must stop using the music, delete the files, and take down anything you released with it.</li>
             </ul>
-            <h3>Bought in the iPhone app?</h3>
-            <p>
-              Licences bought in the FeatureMe iPhone app are paid to Apple, so Apple handles their refunds: ask at reportaproblem.apple.com. You can still report a problem with the files to us from Purchases, so we can deal with the creator.
-            </p>
             <p>Nothing here takes away refund rights you have by law.</p>
           </section>
 

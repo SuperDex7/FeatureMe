@@ -66,7 +66,7 @@ public class AppleLicenceService {
     private final boolean paySandboxSales;
 
     public AppleLicenceService(SellingService selling, AppleSubscriptionService apple, MongoTemplate mongoTemplate,
-            @Value("${payments.apple.licences-enabled:true}") boolean enabled,
+            @Value("${payments.apple.licences-enabled:false}") boolean enabled,
             // 15 with Apple's Small Business Program (under $1M a year), otherwise 30
             @Value("${payments.apple.commission-percent:15}") int commissionPercent,
             @Value("${payments.apple.licence-prices:}") String productPrices,

@@ -152,7 +152,7 @@ function Details({ post, isOwner, me, authorBlocked, commentCount }) {
 
       {post.freeDownload ? <DownloadButton post={post} /> : null}
 
-      {(buyMode.inApp || buyMode.webLink) && post.saleStatus ? <BuySection post={post} isOwner={isOwner} buyMode={buyMode} /> : null}
+      {post.saleStatus ? <BuySection post={post} isOwner={isOwner} buyMode={buyMode} /> : null}
 
       {isOwner ? <Insights post={post} isPlus={me?.role === 'USERPLUS'} /> : null}
 
@@ -198,10 +198,12 @@ function BuySection({ post, isOwner, buyMode }) {
 
   // Bumped after a purchase to load the listing and what you own again
   const [version, setVersion] = useState(0);
+  // Where the app can't sell, only licences you already own are shown
+  const selling = buyMode.inApp || buyMode.webLink;
   useEffect(() => {
-    getListing(post.id).then(setListing).catch(() => setFailed(true));
+    if (selling) getListing(post.id).then(setListing).catch(() => setFailed(true));
     if (!isOwner) getOwnership(post.id).then(setOwned).catch(() => setOwned(null));
-  }, [post.id, isOwner, version]);
+  }, [post.id, isOwner, selling, version]);
   useEffect(() => {
     if (buyMode.inApp && !isOwner) getInAppPrices(post.id).then(setAppPrices).catch(() => setAppPrices({}));
   }, [post.id, isOwner, buyMode.inApp]);
@@ -227,6 +229,7 @@ function BuySection({ post, isOwner, buyMode }) {
   const ownedTiers = new Set(owned?.tiers || []);
   const ownedCard = ownedTiers.size ? <OwnedLicence post={post} files={owned.files || []} tiers={[...ownedTiers]} /> : null;
 
+  if (!selling) return ownedCard;
   if (post.saleStatus === 'SOLD_EXCLUSIVE') {
     return (
       <>

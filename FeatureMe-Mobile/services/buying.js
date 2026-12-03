@@ -7,11 +7,16 @@
 // On the US App Store, Apple also allows a link to buy on the website (since May 2025), where
 // prices are lower. Elsewhere the app may not point to buying outside the App Store at all.
 // If Apple ever rejects the link, set IOS_WEB_CHECKOUT_LINK to false.
+//
+// In-app buying is switched off for launch (IOS_IN_APP_LICENCES): Apple decides refunds,
+// creators wait 45 days, and FeatureMe pays them before Apple pays FeatureMe. To turn it on,
+// set it to true here and APPLE_LICENCES_ENABLED=true on the server, create the products in
+// App Store Connect, and add the in-app wording back to the seller and buyer terms.
 import { Linking, Platform } from 'react-native';
 import api, { WEBSITE_URL } from './api';
 import iapService from './iapService';
 
-const IOS_IN_APP_LICENCES = true;
+const IOS_IN_APP_LICENCES = false;
 const IOS_WEB_CHECKOUT_LINK = true;
 const IOS_LINK_STOREFRONTS = new Set(['US', 'USA']);
 
