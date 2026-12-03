@@ -23,7 +23,7 @@ export default function Welcome() {
     <SafeAreaView style={styles.screen} edges={['bottom']}>
       <Artwork seed="featureme" height={240 + insets.top} rounded={0}>
         <View style={[styles.heroInner, { paddingTop: insets.top }]}>
-          <Image source={require('../assets/images/PNGs/Logo+Text-White.png')} style={styles.logo} contentFit="contain" accessibilityLabel="FeatureMe" />
+          <Image source={require('../assets/images/PNGs/Logo-Text-White.png')} style={styles.logo} contentFit="contain" accessibilityLabel="FeatureMe" />
         </View>
       </Artwork>
       <View style={styles.body}>
