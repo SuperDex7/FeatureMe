@@ -1,14 +1,13 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import Constants from 'expo-constants';
 import { Screen } from '../components/Chrome';
 import { Avatar, Button, Card, Field, Icon, Notice, ScreenHeader } from '../components/ui/kit';
-import { doUnblock } from '../components/Sheets';
 import { colors, space, type } from '../theme';
 import { errorMessage } from '../services/api';
 import { changePassword, deleteAccount } from '../services/content';
-import { getBlockedList, logOut, useBlocked, useSession } from '../services/session';
+import { logOut, useBlocked, useSession } from '../services/session';
 import { openPrivacy, openTerms, openWebsite } from '../utils/links';
 
 function Row({ icon, label, detail, onPress, danger, last }) {
@@ -32,16 +31,7 @@ const Section = ({ title, children }) => (
 export default function Settings() {
   const { user: me } = useSession();
   const blocked = useBlocked();
-  const [blockedNames, setBlockedNames] = useState(null);
-  const [showBlocked, setShowBlocked] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-
-  useEffect(() => {
-    if (!showBlocked) return;
-    getBlockedList()
-      .then((list) => setBlockedNames(list.map((x) => (typeof x === 'string' ? x : x.userName)).filter(Boolean)))
-      .catch(() => setBlockedNames([...blocked]));
-  }, [showBlocked, blocked]);
 
   const confirmLogOut = () => Alert.alert('Log out?', undefined, [
     { text: 'Cancel', style: 'cancel' },
@@ -69,7 +59,6 @@ export default function Settings() {
   );
 
   if (!me) return null;
-  const visibleBlocked = (blockedNames || []).filter((n) => blocked.has(n));
 
   return (
     <Screen>
@@ -90,18 +79,7 @@ export default function Settings() {
         </Section>
 
         <Section title="Privacy and safety">
-          <Row icon="slash" label="Blocked accounts" detail={blocked.size ? String(blocked.size) : null} onPress={() => setShowBlocked((s) => !s)} last={!showBlocked} />
-          {showBlocked ? (
-            blockedNames === null ? <Text style={[type.small, styles.inner]}>Loading…</Text>
-              : visibleBlocked.length === 0 ? <Text style={[type.small, styles.inner]}>You haven't blocked anyone.</Text>
-                : visibleBlocked.map((name) => (
-                  <View key={name} style={[styles.row, styles.divider]}>
-                    <Avatar name={name} size={32} />
-                    <Text style={[type.bodyStrong, { flex: 1 }]}>{name}</Text>
-                    <Button title="Unblock" size="sm" variant="secondary" onPress={() => doUnblock(name)} />
-                  </View>
-                ))
-          ) : null}
+          <Row icon="slash" label="Blocked accounts" detail={blocked.size ? String(blocked.size) : null} onPress={() => router.push('/blocked')} last />
         </Section>
 
         <Section title="Account">

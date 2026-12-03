@@ -64,6 +64,7 @@ export default function RootLayout() {
                 <Stack.Screen name="player" options={{ presentation: 'modal', gestureDirection: 'vertical' }} />
                 <Stack.Screen name="edit-profile" options={modal} />
                 <Stack.Screen name="settings" />
+                <Stack.Screen name="blocked" />
                 <Stack.Screen name="liked" />
                 <Stack.Screen name="subscription" />
               </Stack.Protected>
