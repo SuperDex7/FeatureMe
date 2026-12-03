@@ -1,8 +1,20 @@
 import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import Constants from 'expo-constants';
 
-// Development builds talk to the backend on your computer; store builds to featureme.co
-export const SERVER_URL = __DEV__ ? 'http://10.0.0.200:8080' : 'https://featureme.co';
+// Development builds talk to the backend on your computer; store builds to featureme.co.
+// In development the computer's address comes from where the app's code was loaded
+// (npx expo start), so it follows your PC when its address changes. With --tunnel that
+// isn't your PC, so DEV_FALLBACK_HOST is used: set it to the PC's IPv4 address (ipconfig).
+const DEV_FALLBACK_HOST = '192.168.1.69';
+
+function devServer() {
+  const host = (Constants.expoConfig?.hostUri || '').split(':')[0];
+  const isAddress = /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host === 'localhost';
+  return `http://${isAddress ? host : DEV_FALLBACK_HOST}:8080`;
+}
+
+export const SERVER_URL = __DEV__ ? devServer() : 'https://featureme.co';
 export const API_BASE_URL = `${SERVER_URL}/api`;
 export const SOCKET_URL = `${SERVER_URL}/ws`;
 export const WEBSITE_URL = 'https://featureme.co';
