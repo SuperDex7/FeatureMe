@@ -41,6 +41,15 @@ function SeekBar({ position, length, onSeek }) {
   );
 }
 
+/**
+ * The player is a pop-up: close it before opening a profile or post, so that screen opens
+ * full size with its own back button instead of inside the pop-up.
+ */
+function leaveTo(path) {
+  router.back();
+  setTimeout(() => router.push(path), 50);
+}
+
 export default function Player() {
   const audio = useAudio();
   const { track } = audio;
@@ -79,10 +88,10 @@ export default function Player() {
         <View style={styles.meta}>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={type.title} numberOfLines={2}>{track.title}</Text>
-            <Pressable onPress={() => router.push(`/profile/${encodeURIComponent(track.author?.userName)}`)} accessibilityRole="link">
+            <Pressable onPress={() => leaveTo(`/profile/${encodeURIComponent(track.author?.userName)}`)} accessibilityRole="link">
               <Text style={[type.body, { color: colors.text, fontWeight: '600', fontFamily: fonts.w600 }]}>{track.author?.userName}</Text>
             </Pressable>
-            <FeatLine features={track.features} style={{ fontSize: 14, fontFamily: fonts.w400 }} />
+            <FeatLine features={track.features} style={{ fontSize: 14, fontFamily: fonts.w400 }} onOpenProfile={(name) => leaveTo(`/profile/${encodeURIComponent(name)}`)} />
           </View>
           {isPost ? <LikeButton post={track} size={24} showCount={false} /> : null}
         </View>
@@ -113,7 +122,7 @@ export default function Player() {
             title="Open track"
             variant="secondary"
             icon="message-circle"
-            onPress={() => { router.back(); setTimeout(() => router.push(`/post/${track.id}`), 50); }}
+            onPress={() => leaveTo(`/post/${track.id}`)}
             style={{ flex: 1 }}
           />
         </View>

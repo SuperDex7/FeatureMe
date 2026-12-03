@@ -59,13 +59,14 @@ export function openPostMenu(post, me, onRemoved) {
   showActions({ title: post.title, actions });
 }
 
-export function FeatLine({ features, style }) {
+export function FeatLine({ features, style, onOpenProfile }) {
+  const open = onOpenProfile || ((name) => router.push(`/profile/${encodeURIComponent(name)}`));
   if (!features?.length) return null;
   return (
     <Text style={[styles.feat, style]} numberOfLines={1}>
       feat.{' '}
       {features.map((f, i) => (
-        <Text key={f} onPress={() => router.push(`/profile/${encodeURIComponent(f)}`)} accessibilityRole="link">
+        <Text key={f} onPress={() => open(f)} accessibilityRole="link">
           @{f}{i < features.length - 1 ? ', ' : ''}
         </Text>
       ))}

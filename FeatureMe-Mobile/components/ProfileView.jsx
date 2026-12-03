@@ -76,7 +76,7 @@ export default function ProfileView({ userName, isMe }) {
   if (status === 'error') {
     return (
       <View style={{ flex: 1, paddingTop: insets.top }}>
-        {!isMe ? <IconButton icon="chevron-left" label="Back" plain iconSize={26} onPress={() => router.back()} style={{ marginLeft: 6 }} /> : null}
+        {!isMe ? <IconButton icon="chevron-left" label="Back" plain iconSize={26} onPress={goBack} style={{ marginLeft: 6 }} /> : null}
         <EmptyState icon="user-x" title="Couldn't open this profile" text={error} action={<Button title="Try again" variant="secondary" onPress={() => { setStatus('loading'); loadProfile(); }} />} />
       </View>
     );
@@ -117,34 +117,47 @@ export default function ProfileView({ userName, isMe }) {
   );
 
   return (
-    <FlatList
-      data={data}
-      keyExtractor={(p) => p.id}
-      renderItem={({ item }) => (
-        <View style={{ paddingHorizontal: space[4] }}>
-          <PostCard post={item} onRemoved={() => active.remove((p) => p.id === item.id)} />
-        </View>
-      )}
-      ItemSeparatorComponent={() => <View style={{ height: 14 }} />}
-      ListHeaderComponent={header}
-      ListEmptyComponent={youBlocked || !listTab ? null
-        : active.status === 'loading' ? <ActivityIndicator color={colors.accent} style={{ marginTop: 30 }} />
-          : active.status === 'error' ? <EmptyState icon="wifi-off" title="Couldn't load posts" text={active.error} action={<Button title="Try again" variant="secondary" onPress={active.retry} />} />
-            : tab === 'posts' ? (
-              <EmptyState
-                title={isMe ? 'Share your first track' : 'No posts yet'}
-                text={isMe ? 'Post a song, beat or loop and invite artists to feature on it.' : `@${user.userName} hasn't posted anything yet.`}
-                action={isMe ? <Button title="Create a post" icon="plus" onPress={() => router.push('/create-post')} /> : null}
-              />
-            ) : (
-              <EmptyState icon="users" title="Not featured yet" text={isMe ? "Tracks you're featured on show here once you approve the request." : `@${user.userName} isn't featured on any tracks yet.`} />
-            )}
-      ListFooterComponent={active.loadingMore ? <ActivityIndicator color={colors.accent} style={{ marginVertical: 20 }} /> : <View style={{ height: space[8] }} />}
-      onEndReached={listTab && !youBlocked ? active.loadMore : undefined}
-      onEndReachedThreshold={0.5}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.accent} progressViewOffset={insets.top} />}
-    />
+    <View style={{ flex: 1 }}>
+      <FlatList
+        data={data}
+        keyExtractor={(p) => p.id}
+        renderItem={({ item }) => (
+          <View style={{ paddingHorizontal: space[4] }}>
+            <PostCard post={item} onRemoved={() => active.remove((p) => p.id === item.id)} />
+          </View>
+        )}
+        ItemSeparatorComponent={() => <View style={{ height: 14 }} />}
+        ListHeaderComponent={header}
+        ListEmptyComponent={youBlocked || !listTab ? null
+          : active.status === 'loading' ? <ActivityIndicator color={colors.accent} style={{ marginTop: 30 }} />
+            : active.status === 'error' ? <EmptyState icon="wifi-off" title="Couldn't load posts" text={active.error} action={<Button title="Try again" variant="secondary" onPress={active.retry} />} />
+              : tab === 'posts' ? (
+                <EmptyState
+                  title={isMe ? 'Share your first track' : 'No posts yet'}
+                  text={isMe ? 'Post a song, beat or loop and invite artists to feature on it.' : `@${user.userName} hasn't posted anything yet.`}
+                  action={isMe ? <Button title="Create a post" icon="plus" onPress={() => router.push('/create-post')} /> : null}
+                />
+              ) : (
+                <EmptyState icon="users" title="Not featured yet" text={isMe ? "Tracks you're featured on show here once you approve the request." : `@${user.userName} isn't featured on any tracks yet.`} />
+              )}
+        ListFooterComponent={active.loadingMore ? <ActivityIndicator color={colors.accent} style={{ marginVertical: 20 }} /> : <View style={{ height: space[8] }} />}
+        onEndReached={listTab && !youBlocked ? active.loadMore : undefined}
+        onEndReachedThreshold={0.5}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.accent} progressViewOffset={insets.top} />}
+      />
+      {/* Pinned over the list, so the way out is always on screen however far you scroll */}
+      <View style={[styles.bannerBar, { top: insets.top + 4 }]} pointerEvents="box-none">
+        {!isMe ? <IconButton icon="chevron-left" label="Back" onPress={goBack} style={styles.onBanner} iconSize={24} /> : <View />}
+        {isMe ? <IconButton icon="settings" label="Settings" onPress={() => router.push('/settings')} style={styles.onBanner} /> : null}
+      </View>
+    </View>
   );
+}
+
+/** Back to wherever you came from, or the feed if the profile was opened from a link */
+function goBack() {
+  if (router.canGoBack()) router.back();
+  else router.replace('/feed');
 }
 
 function ProfileHeader({ user, isMe, me, rel, followers, following, youBlocked, topInset, onFollowChange, onBlockChange }) {
@@ -183,10 +196,6 @@ function ProfileHeader({ user, isMe, me, rel, followers, following, youBlocked, 
         ) : (
           <Artwork seed={name} style={StyleSheet.absoluteFill} rounded={0} />
         )}
-        <View style={[styles.bannerBar, { top: topInset + 4 }]}>
-          {!isMe ? <IconButton icon="chevron-left" label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/feed'))} style={styles.onBanner} iconSize={24} /> : <View />}
-          {isMe ? <IconButton icon="settings" label="Settings" onPress={() => router.push('/settings')} style={styles.onBanner} /> : null}
-        </View>
       </View>
       <View style={{ paddingHorizontal: space[4] }}>
         <Avatar uri={user.profilePic} name={name} size={88} style={styles.avatar} />
