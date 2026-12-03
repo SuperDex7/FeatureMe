@@ -216,8 +216,9 @@ const styles = StyleSheet.create({
   },
   searchInput: { flex: 1, color: colors.text, fontSize: 16, minHeight: 44, fontFamily: fonts.w400 },
   genres: { gap: 8, paddingHorizontal: space[4], paddingTop: 12, paddingBottom: 14 },
-  // A divider under the genres, so cards scrolling under them don't look cut off
-  genreBar: { flexGrow: 0, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  // A divider under the genres, so cards scrolling under them don't look cut off. flexShrink: 0
+  // stops iOS squeezing the row (and its padding) once the content below fills the screen
+  genreBar: { flexGrow: 0, flexShrink: 0, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   spot: { width: 260, height: 170 },
   spotInner: { flex: 1, justifyContent: 'flex-end', padding: 14, paddingRight: 70 },
   spotTitle: { color: '#fff', fontSize: 20, fontWeight: '800', letterSpacing: -0.3, fontFamily: fonts.w800 },
