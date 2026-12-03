@@ -4,7 +4,7 @@ import Footer from "../Components/Footer";
 import Icon from "../Components/ui/Icon";
 import SellerListings from "../Components/SellerListings";
 import SellerTerms from "../Components/SellerTerms";
-import { formatCents, getMySales, getPayoutDashboard, getSellerStatus, saleError, startPayoutSetup } from "../services/SalesService";
+import { downloadLicense, formatCents, getMySales, getPayoutDashboard, getSellerStatus, saleError, startPayoutSetup } from "../services/SalesService";
 import "../Styling/SalesPages.css";
 
 const STEPS = [
@@ -21,6 +21,8 @@ function SellingPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [sales, setSales] = useState([]);
+  const [licenseBusy, setLicenseBusy] = useState(null);
+  const [licenseError, setLicenseError] = useState(null);
 
   const params = new URLSearchParams(window.location.search);
   const returned = params.has("done");
@@ -35,6 +37,19 @@ function SellingPage() {
         if (data.connected) getMySales(0, 10).then(setSales).catch(() => setSales([]));
       })
       .catch(() => setState("error"));
+  };
+
+  // The licence agreement the buyer got, as a PDF (refunded or disputed ones are marked)
+  const openLicense = async (sale) => {
+    setLicenseBusy(sale.purchaseId);
+    setLicenseError(null);
+    try {
+      await downloadLicense(sale.purchaseId, sale.title);
+    } catch (err) {
+      setLicenseError(saleError(err, "Couldn't download the licence. Try again."));
+    } finally {
+      setLicenseBusy(null);
+    }
   };
 
   const openStripe = async (getUrl) => {
@@ -153,9 +168,20 @@ function SellingPage() {
                       </span>
                     </span>
                     <strong className={sale.status === "PAID" ? "" : "fm-sales__muted"}>{formatCents(sale.sellerCents)}</strong>
+                    <button
+                      type="button"
+                      className="fm-btn fm-btn--secondary"
+                      onClick={() => openLicense(sale)}
+                      disabled={licenseBusy === sale.purchaseId}
+                      aria-label={`Licence for ${sale.title || "Untitled"}, sold to ${sale.buyerUserName}`}
+                    >
+                      <Icon name="file" size={16} />
+                      {licenseBusy === sale.purchaseId ? "Starting…" : "Licence"}
+                    </button>
                   </li>
                 ))}
               </ul>
+              {licenseError && <p className="fm-field__error" role="alert">{licenseError}</p>}
             </section>
           )}
 

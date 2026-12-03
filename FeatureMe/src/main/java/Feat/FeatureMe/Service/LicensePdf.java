@@ -55,6 +55,14 @@ public final class LicensePdf {
                 + " licence agreement", 8);
             w.text(Standard14Fonts.FontName.HELVETICA, 10, "Licence " + p.getId()
                 + (p.getCreatedAt() == null ? "" : " · " + DATE.format(p.getCreatedAt())), 18);
+            // Sellers can still open these; make sure an old copy can't pass as valid
+            if (PostPurchase.REFUNDED.equals(p.getStatus())) {
+                w.text(Standard14Fonts.FontName.HELVETICA_BOLD, 13,
+                    "REFUNDED: this purchase was refunded, so this licence is no longer valid.", 14);
+            } else if (PostPurchase.DISPUTED.equals(p.getStatus())) {
+                w.text(Standard14Fonts.FontName.HELVETICA_BOLD, 13,
+                    "ON HOLD: the payment is disputed, so this licence doesn't apply while the dispute is open.", 14);
+            }
 
             w.field("Beat", "\"" + p.getPostTitle() + "\" by " + producer);
             w.field("Licence", license.getName());

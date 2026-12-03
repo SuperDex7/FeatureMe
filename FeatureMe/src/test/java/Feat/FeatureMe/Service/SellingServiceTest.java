@@ -506,16 +506,21 @@ class SellingServiceTest {
     }
 
     @Test
-    @DisplayName("a licence is for its buyer (while paid) and its seller only")
+    @DisplayName("a licence is for its buyer (while paid), its seller and featured artists paid from it only")
     void licenceAccess() {
         PostPurchase p = bought("PREMIUM", true);
+        p.setShares(new java.util.ArrayList<>(List.of(new Feat.FeatureMe.Entity.SaleShare("f1", "feat", "acct_f", 300))));
         when(purchases.findById("pur_1")).thenReturn(Optional.of(p));
         assertThat(selling.licenseFor("pur_1", buyer)).isSameAs(p);
         assertThat(selling.licenseFor("pur_1", seller)).isSameAs(p);
+        assertThat(selling.licenseFor("pur_1", user("f1", "feat"))).isSameAs(p);
         assertThatThrownBy(() -> selling.licenseFor("pur_1", user("z", "z")))
             .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.NOT_FOUND));
         p.setStatus(PostPurchase.REFUNDED);
         assertThatThrownBy(() -> selling.licenseFor("pur_1", buyer)).hasMessageContaining("refunded");
+        // Sellers and featured artists keep their record of it
+        assertThat(selling.licenseFor("pur_1", seller)).isSameAs(p);
+        assertThat(selling.licenseFor("pur_1", user("f1", "feat"))).isSameAs(p);
     }
 
     @Test

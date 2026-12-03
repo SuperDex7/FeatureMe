@@ -58,4 +58,15 @@ class LicensePdfTest {
         assertThat(text).contains("Up to 500,000 streams").contains("Prod. by seller")
             .contains(LicenseTier.TEMPLATE_VERSION).contains("Non-exclusive licence agreement");
     }
+
+    @Test
+    @DisplayName("refunded and disputed licences say so at the top")
+    void marksInvalid() throws Exception {
+        PostPurchase p = purchase();
+        assertThat(text(LicensePdf.render(p))).doesNotContain("REFUNDED").doesNotContain("ON HOLD");
+        p.setStatus(PostPurchase.REFUNDED);
+        assertThat(text(LicensePdf.render(p))).contains("REFUNDED: this purchase was refunded");
+        p.setStatus(PostPurchase.DISPUTED);
+        assertThat(text(LicensePdf.render(p))).contains("ON HOLD: the payment is disputed");
+    }
 }

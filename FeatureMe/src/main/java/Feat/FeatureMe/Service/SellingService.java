@@ -1043,11 +1043,16 @@ public class SellingService {
         return new DownloadLink(s3Service.privateDownloadUrl(key, name, DOWNLOAD_LINK_LIFETIME), name);
     }
 
-    /** A purchase whose licence this user may see: its buyer (while it's paid) or its seller */
+    /**
+     * A purchase whose licence this user may see: its buyer (while it's paid),
+     * or anyone paid from it (the author and featured artists with a share),
+     * who also see refunded and disputed ones, marked as such on the PDF.
+     */
     public PostPurchase licenseFor(String purchaseId, User user) {
         PostPurchase p = purchases.findById(purchaseId)
             .orElseThrow(() -> new SaleException(HttpStatus.NOT_FOUND, "Licence not found."));
         if (user.getId().equals(p.getSellerId())) return p;
+        if (p.getShares() != null && p.getShares().stream().anyMatch(s -> user.getId().equals(s.getUserId()))) return p;
         if (!user.getId().equals(p.getBuyerId())) {
             throw new SaleException(HttpStatus.NOT_FOUND, "Licence not found.");
         }
