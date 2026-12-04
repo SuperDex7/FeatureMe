@@ -3,13 +3,13 @@ import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import AuthLayout, { AuthAlert } from "../Components/AuthLayout";
 import Icon from "../Components/ui/Icon";
 import ValidationService from "../services/ValidationService";
-import { finishAppleSignup } from "../services/appleSignIn";
+import { finishSocialSignup } from "../services/socialSignIn";
 
 // Same rule as the server: spaces and slashes would break profile links
 const USERNAME_RULE = /^[^\s/\\?#]{3,30}$/;
 
-// After Sign in with Apple, someone new picks a username and the account is made
-function AppleUsernamePage() {
+// After Sign in with Apple or Google, someone new picks a username and the account is made
+function ChooseUsernamePage() {
   const navigate = useNavigate();
   const { state } = useLocation();
   const ticket = state?.ticket;
@@ -46,11 +46,11 @@ function AppleUsernamePage() {
     if (!ready || busy) return undefined;
     setBusy(true);
     try {
-      await finishAppleSignup(ticket, userName);
+      await finishSocialSignup(ticket, userName);
       navigate(after, { replace: true });
     } catch (err) {
       setError(err.response?.status === 410
-        ? "That took too long. Go back and sign in with Apple again."
+        ? "That took too long. Go back and sign in again."
         : err.response?.data?.error || "Couldn't create your account. Try again.");
       setBusy(false);
     }
@@ -66,9 +66,9 @@ function AppleUsernamePage() {
       {error && <AuthAlert>{error}</AuthAlert>}
       <form className="fm-auth__form" onSubmit={submit}>
         <div className="fm-field">
-          <label className="fm-field__label" htmlFor="fm-apple-username">Username</label>
+          <label className="fm-field__label" htmlFor="fm-choose-username">Username</label>
           <input
-            id="fm-apple-username"
+            id="fm-choose-username"
             className={`fm-input${check.available === false ? " has-error" : ""}`}
             value={userName}
             onChange={change}
@@ -99,4 +99,4 @@ function AppleUsernamePage() {
   );
 }
 
-export default AppleUsernamePage;
+export default ChooseUsernamePage;

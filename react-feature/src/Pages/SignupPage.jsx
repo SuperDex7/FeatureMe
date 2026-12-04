@@ -6,7 +6,7 @@ import Icon from "../Components/ui/Icon";
 import { baseURL } from "../config/api";
 import ValidationService from "../services/ValidationService";
 import { bannerStyle } from "../utils/banner";
-import AppleSignInButton from "../Components/AppleSignInButton";
+import SocialSignInButtons from "../Components/SocialSignInButtons";
 
 const PASSWORD_MIN = 6;
 const RESEND_SECONDS = 30;
@@ -221,7 +221,7 @@ function SignupPage() {
       <AuthLayout title="Create your account" subtitle="Join the artists sharing and featuring on each other's music." footer={footer}>
         {progress}
         {error && <AuthAlert>{error}</AuthAlert>}
-        <AppleSignInButton signUp onError={setError} />
+        <SocialSignInButtons signUp onError={setError} />
         <form className="fm-auth__form" onSubmit={submitAccount} noValidate>
           <div className="fm-field">
             <label className="fm-field__label" htmlFor="fm-signup-email">Email</label>
