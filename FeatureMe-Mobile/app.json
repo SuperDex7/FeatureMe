@@ -2,15 +2,15 @@
   "expo": {
     "name": "FeatureMe",
     "slug": "FeatureMe-Mobile",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/images/PNGs/Logo-Gradient.png",
     "scheme": "featurememobile",
     "userInterfaceStyle": "dark",
     "ios": {
-      "supportsTablet": false,
+      "supportsTablet": true,
       "bundleIdentifier": "com.featureme.app",
-      "buildNumber": "11",
+      "buildNumber": "12",
       "associatedDomains": [
         "applinks:featureme.co",
         "applinks:www.featureme.co"
