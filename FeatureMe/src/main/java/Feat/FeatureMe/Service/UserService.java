@@ -145,6 +145,11 @@ public class UserService {
         return userRepository.insert(user);
     }
 
+    /** Marks the account's email as confirmed as theirs (see User.emailConfirmed) */
+    public void confirmEmail(String userId) {
+        userRepository.confirmEmail(userId);
+    }
+
     public Optional<User> findByAppleId(String appleId) {
         return appleId == null ? Optional.empty() : userRepository.findByAppleId(appleId);
     }

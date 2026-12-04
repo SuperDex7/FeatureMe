@@ -131,6 +131,13 @@ public class SocialSignInController {
             user = userService.findByUsernameOrEmail(who.email())
                 .filter(u -> who.email().equalsIgnoreCase(u.getEmail()))
                 .orElse(null);
+            if (user != null && !user.isEmailConfirmed()) {
+                // Older account whose email we never confirmed: whoever made it may not own the email,
+                // so don't hand it over. They log in with the password (or reset it, which confirms it).
+                throw new SaleException(HttpStatus.CONFLICT, "There's already a FeatureMe account with this email. "
+                    + "Log in with your password, then turn on " + who.provider().label
+                    + " in Edit profile > Account. Forgot it? Use Forgot password.");
+            }
             if (user != null) {
                 if (providerId(user, who.provider()) != null) {
                     throw new SaleException(HttpStatus.CONFLICT, "That email's FeatureMe account is linked to a different "
@@ -193,6 +200,7 @@ public class SocialSignInController {
         user.setEmail(email);
         user.setPassword(userService.unusablePassword());
         user.setNoPassword(true);
+        user.setEmailConfirmed(true); // only signed-up emails Apple / Google confirmed get here
         if (provider == Provider.APPLE) {
             user.setAppleId(providerId);
             user.setAppleClientId(pending.getString("appleClientId"));
@@ -295,6 +303,10 @@ public class SocialSignInController {
             throw new SaleException(HttpStatus.CONFLICT, "That " + who.provider().label + " account is already used by another FeatureMe account.");
         }
         link(me, who, appleRefreshToken);
+        // Logged in and Apple / Google confirms the same email: now we know it's theirs too
+        if (!me.isEmailConfirmed() && who.emailVerified() && who.email() != null && who.email().equalsIgnoreCase(me.getEmail())) {
+            userService.confirmEmail(me.getId());
+        }
     }
 
     /** Removing this way to sign in must leave another one (a password, or the other provider) */

@@ -50,6 +50,7 @@ class PasswordResetServiceTest {
         when(userRepository.findByEmail(EMAIL)).thenReturn(Optional.of(alice));
         // Passwords are set with a single-field update
         when(userRepository.setPassword(any(), anyString())).thenAnswer(inv -> { alice.setPassword(inv.getArgument(1)); return 1L; });
+        when(userRepository.confirmEmail(any())).thenAnswer(inv -> { alice.setEmailConfirmed(true); return 1L; });
 
         service = new PasswordResetService(codeRepository, userRepository, new BCryptPasswordEncoder(4));
     }
@@ -66,6 +67,8 @@ class PasswordResetServiceTest {
         assertThat(service.verifyResetCode(EMAIL, code.toLowerCase())).isTrue();
         assertThat(service.resetPassword(EMAIL, code, "newpass1")).isTrue();
         assertThat(alice.getPassword()).isNotEqualTo("old-hash");
+        // The code reached this inbox, so the email is theirs (lets Apple / Google sign-in join the account)
+        assertThat(alice.isEmailConfirmed()).isTrue();
         assertThat(codes).isEmpty();
     }
 

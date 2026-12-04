@@ -40,6 +40,10 @@ public interface UserRepository extends MongoRepository<User, String> {
     @Update("{ '$set': { 'password': ?1, 'noPassword': false } }")
     long setPassword(String id, String passwordHash);
 
+    @Query("{ '_id': ?0 }")
+    @Update("{ '$set': { 'emailConfirmed': true } }")
+    long confirmEmail(String id);
+
     @Query("{ '_id': ?0, 'stripeCustomerId': null }")
     @Update("{ '$set': { 'stripeCustomerId': ?1 } }")
     long setStripeCustomerIdIfMissing(String id, String customerId);

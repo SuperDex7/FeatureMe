@@ -113,9 +113,10 @@ class SocialSignInControllerTest {
     }
 
     @Test
-    @DisplayName("an existing account with the same email gets Apple or Google linked, then logs in")
+    @DisplayName("an existing account with the same (confirmed) email gets Apple or Google linked, then logs in")
     void sameEmailLinks() {
         User jane = user("u1", "jane", "jane@example.com");
+        jane.setEmailConfirmed(true);
         when(users.findByUsernameOrEmail("jane@example.com")).thenReturn(Optional.of(jane));
         when(apple.refreshToken("code", "com.featureme.app")).thenReturn("refresh");
         assertThat(body(controller.apple(Map.of("identityToken", "good", "authorizationCode", "code"), response)))
@@ -125,6 +126,36 @@ class SocialSignInControllerTest {
         assertThat(body(controller.google(Map.of("idToken", "good"), new MockHttpServletResponse())))
             .containsEntry("status", "logged-in");
         verify(users).linkGoogle("u1", "google-1");
+    }
+
+    @Test
+    @DisplayName("an older account whose email we never confirmed isn't joined: they're told to log in with the password first")
+    void unconfirmedAccountNotLinked() {
+        when(users.findByUsernameOrEmail("jane@example.com")).thenReturn(Optional.of(user("u1", "jane", "jane@example.com")));
+        assertThatThrownBy(() -> controller.google(Map.of("idToken", "good"), response))
+            .isInstanceOf(SaleException.class)
+            .hasMessageContaining("Log in with your password, then turn on Google")
+            .extracting(e -> ((SaleException) e).status()).isEqualTo(HttpStatus.CONFLICT);
+        assertThatThrownBy(() -> controller.apple(Map.of("identityToken", "good"), response))
+            .hasMessageContaining("turn on Apple");
+        verify(users, never()).linkGoogle(any(), any());
+        verify(users, never()).linkApple(any(), any(), any(), any());
+        assertThat(response.getHeader("Set-Cookie")).isNull();
+    }
+
+    @Test
+    @DisplayName("turning on Google while logged in, with the same email, confirms the account's email")
+    void linkingConfirms() {
+        loggedInAs(user("u1", "jane", "jane@example.com"));
+        controller.linkGoogle(Map.of("idToken", "good"));
+        verify(users).linkGoogle("u1", "google-1");
+        verify(users).confirmEmail("u1");
+
+        // A different email proves nothing about this account's
+        User bob = user("u2", "bob", "bob@example.com");
+        loggedInAs(bob);
+        controller.linkGoogle(Map.of("idToken", "good"));
+        verify(users, never()).confirmEmail("u2");
     }
 
     @Test
@@ -178,6 +209,7 @@ class SocialSignInControllerTest {
         assertThat(saved.getValue().getGoogleId()).isEqualTo("google-1");
         assertThat(saved.getValue().getAppleId()).isNull();
         assertThat(saved.getValue().isNoPassword()).isTrue();
+        assertThat(saved.getValue().isEmailConfirmed()).isTrue();
     }
 
     @Test

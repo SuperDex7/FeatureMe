@@ -58,6 +58,10 @@ public class User implements UserDetails{
     private String googleId;
     // Made with Sign in with Apple or Google and no password chosen yet (the stored one is random)
     private boolean noPassword;
+    // We know this email is theirs: they typed the emailed code at sign-up or in a password reset,
+    // or Apple / Google confirmed it. Only then may Apple / Google sign-in join this account by email.
+    // Accounts from before 2026-12 don't have it until they do one of those.
+    private boolean emailConfirmed;
 
     // Selling (Stripe Connect Express account that receives sale payouts)
     @Indexed
@@ -424,6 +428,8 @@ public class User implements UserDetails{
     public void setAppleClientId(String appleClientId) { this.appleClientId = appleClientId; }
     public boolean isNoPassword() { return noPassword; }
     public void setNoPassword(boolean noPassword) { this.noPassword = noPassword; }
+    public boolean isEmailConfirmed() { return emailConfirmed; }
+    public void setEmailConfirmed(boolean emailConfirmed) { this.emailConfirmed = emailConfirmed; }
     public String getGoogleId() { return googleId; }
     public void setGoogleId(String googleId) { this.googleId = googleId; }
 }

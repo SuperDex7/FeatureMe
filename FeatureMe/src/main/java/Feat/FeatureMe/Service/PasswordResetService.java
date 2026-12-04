@@ -131,6 +131,8 @@ public class PasswordResetService {
         
         User user = userOpt.get();
         userRepository.setPassword(user.getId(), passwordEncoder.encode(newPassword));
+        // They got the code at this email, so it's theirs
+        userRepository.confirmEmail(user.getId());
         
         // Mark code as used and delete it
         resetCode.setUsed(true);

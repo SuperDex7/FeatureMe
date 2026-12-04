@@ -175,6 +175,7 @@ class UserControllerSignupTest {
         verify(userService).createUser(created.capture());
         User user = created.getValue();
         assertThat(user.getRole()).isEqualTo("USER");
+        assertThat(user.isEmailConfirmed()).isTrue();
         assertThat(user.getBadges()).isEmpty();
         assertThat(user.getFollowersCount()).isZero();
         assertThat(user.getUserName()).isEqualTo("newbie");

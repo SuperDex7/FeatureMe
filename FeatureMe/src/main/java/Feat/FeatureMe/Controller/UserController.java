@@ -272,6 +272,7 @@ public class UserController {
         User user = new User();
         user.setUserName(userName);
         user.setEmail(email);
+        user.setEmailConfirmed(true); // they typed the code we emailed (checked just above)
         user.setPassword(password);
         user.setRole("USER");
         user.setBio(trimTo(submitted.getBio(), 50));
