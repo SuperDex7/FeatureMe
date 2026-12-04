@@ -135,4 +135,28 @@ class ContentReportServiceTest {
         assertThat(r.getContext().get(5).id()).isEqualTo("m9");
         assertThat(r.getOwnerUserName()).isEqualTo("troll");
     }
+
+    @Test
+    @DisplayName("actions taken (delete, time out...) are added to an open report, which stays open")
+    void recordAction() {
+        User admin = user("a1", "boss");
+        when(mongo.updateFirst(any(Query.class), any(org.springframework.data.mongodb.core.query.Update.class), eq(ContentReport.class)))
+            .thenReturn(com.mongodb.client.result.UpdateResult.acknowledged(1, 1L, null));
+        ContentReport.TakenAction a = service.recordAction("rep1", "comment", "Deleted the comment", admin, now);
+        assertThat(a.did()).isEqualTo("Deleted the comment");
+        assertThat(a.by()).isEqualTo("boss");
+        ArgumentCaptor<org.springframework.data.mongodb.core.query.Update> update =
+            ArgumentCaptor.forClass(org.springframework.data.mongodb.core.query.Update.class);
+        verify(mongo).updateFirst(any(Query.class), update.capture(), eq(ContentReport.class));
+        assertThat(update.getValue().getUpdateObject().toString()).contains("$push").doesNotContain("status");
+
+        assertThatThrownBy(() -> service.recordAction("rep1", "nuke", "x", admin, now)).isInstanceOf(SaleException.class);
+
+        // Already closed
+        when(mongo.updateFirst(any(Query.class), any(org.springframework.data.mongodb.core.query.Update.class), eq(ContentReport.class)))
+            .thenReturn(com.mongodb.client.result.UpdateResult.acknowledged(0, 0L, null));
+        when(mongo.exists(any(Query.class), eq(ContentReport.class))).thenReturn(true);
+        assertThatThrownBy(() -> service.recordAction("rep1", "timeout", "Timed out @troll", admin, now))
+            .extracting(e -> statusOf(e)).isEqualTo(HttpStatus.CONFLICT);
+    }
 }

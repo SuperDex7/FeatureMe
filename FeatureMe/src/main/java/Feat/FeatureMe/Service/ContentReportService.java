@@ -185,4 +185,28 @@ public class ContentReportService {
                 : new SaleException(HttpStatus.NOT_FOUND, "Report not found.");
         }
     }
+
+    /** What the admin page can record as done on a report */
+    static final Set<String> ACTION_KEYS = Set.of("post", "comment", "pic", "banner", "timeout");
+
+    /**
+     * Notes that something was done about an open report (e.g. "Deleted the comment"),
+     * so it shows there until the report is closed, even after a reload.
+     */
+    public ContentReport.TakenAction recordAction(String reportId, String key, String did, User admin, Instant now) {
+        if (key == null || !ACTION_KEYS.contains(key)) throw new SaleException(HttpStatus.BAD_REQUEST, "Unknown action.");
+        String text = did == null ? "" : did.strip();
+        if (text.isEmpty()) throw new SaleException(HttpStatus.BAD_REQUEST, "Say what was done.");
+        ContentReport.TakenAction action = new ContentReport.TakenAction(key, text.length() > 200 ? text.substring(0, 200) : text,
+            admin.getUserName(), now);
+        long changed = mongoTemplate.updateFirst(
+            new Query(Criteria.where("_id").is(reportId).and("status").is(PurchaseReport.OPEN)),
+            new Update().push("actions", action), ContentReport.class).getModifiedCount();
+        if (changed == 0) {
+            boolean exists = mongoTemplate.exists(new Query(Criteria.where("_id").is(reportId)), ContentReport.class);
+            throw exists ? new SaleException(HttpStatus.CONFLICT, "This report was already closed.")
+                : new SaleException(HttpStatus.NOT_FOUND, "Report not found.");
+        }
+        return action;
+    }
 }

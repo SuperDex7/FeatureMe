@@ -25,6 +25,9 @@ public class ContentReport {
     public static final String PROFILE = "PROFILE";
     public static final String MESSAGE = "MESSAGE";
 
+    /** Something the admin did about it (delete, time out...), kept until the report is closed */
+    public record TakenAction(String key, String did, String by, Instant at) { }
+
     /** A chat message around the reported one, for context */
     public record ContextMessage(String id, String sender, String text, Instant time) { }
 
@@ -49,11 +52,15 @@ public class ContentReport {
     /** Messages only: the reported one and up to 5 before it */
     private List<ContextMessage> context;
     private String status;
+    /** What's been done so far (the report stays open until resolved or dismissed) */
+    private List<TakenAction> actions;
     private Instant createdAt;
     private String note;
     private String closedBy;
     private Instant closedAt;
 
+    public List<TakenAction> getActions() { return actions; }
+    public void setActions(List<TakenAction> actions) { this.actions = actions; }
     public String getId() { return id; }
     public void setId(String id) { this.id = id; }
     public String getType() { return type; }

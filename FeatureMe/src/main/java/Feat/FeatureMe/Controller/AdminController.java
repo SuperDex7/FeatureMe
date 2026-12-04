@@ -202,6 +202,16 @@ public class AdminController {
         return Map.of("items", items, "openCount", contentReports.openCount(), "hasMore", items.size() == 20);
     }
 
+    public record ActionRequest(String key, String did) { }
+
+    /** Records something done about an open report; it stays open until closed */
+    @PostMapping("/content-reports/{id}/actions")
+    public ContentReport.TakenAction contentReportAction(@PathVariable String id, @RequestBody ActionRequest body) {
+        User user = requireAdmin();
+        if (body == null) throw new SaleException(HttpStatus.BAD_REQUEST, "Unknown action.");
+        return contentReports.recordAction(id, body.key(), body.did(), user, Instant.now());
+    }
+
     @PostMapping("/content-reports/{id}/close")
     public Map<String, Boolean> closeContentReport(@PathVariable String id, @RequestBody CloseRequest body) {
         User user = requireAdmin();
