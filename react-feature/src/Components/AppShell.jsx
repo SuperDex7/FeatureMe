@@ -1,5 +1,11 @@
-import { Fragment, useEffect, useLayoutEffect } from "react";
+import { Fragment, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { Outlet, useLocation, useNavigate, useNavigationType } from "react-router-dom";
+import { checkLogin } from "../services/AuthService";
+import { checkLaunch, launchState, subscribeLaunch } from "../services/launch";
+import LaunchCountdown from "./LaunchCountdown";
+
+// Before launch these still open for everyone (logging in, and the legal pages)
+const OPEN_BEFORE_LAUNCH = ["/login", "/forgot-password", "/terms", "/privacy-policy", "/seller-terms", "/buyer-terms"];
 
 // Pages that update their own address (search box, opening a chat) and
 // expect to stay as they are while it changes
@@ -101,9 +107,28 @@ function AppShell() {
     return () => document.removeEventListener("click", onClick);
   }, [navigate]);
 
+  // Before launch: only admins and early-access accounts get past the countdown
+  const launch = useSyncExternalStore(subscribeLaunch, launchState);
+  // Checked again on each page until you're let in (e.g. right after logging in)
+  const [checked, setChecked] = useState({ path: null, ok: false });
+  const allowed = checked.ok ? true : checked.path === location.pathname ? false : null;
+  useEffect(() => { checkLaunch(); }, []);
+  useEffect(() => {
+    if (launch.status !== "closed" || checked.ok || checked.path === location.pathname) return;
+    const path = location.pathname;
+    // The server refuses /user/me (403) for anyone it isn't letting in yet
+    checkLogin().then((result) => setChecked({ path, ok: result === "in" }));
+  }, [launch.status, location.pathname, checked]);
+
   const pageKey = KEEP_ON_QUERY_CHANGE.includes(location.pathname)
     ? location.pathname
     : location.pathname + location.search;
+
+  if (launch.status === "checking") return null;
+  if (launch.status === "closed" && !OPEN_BEFORE_LAUNCH.includes(location.pathname)) {
+    if (allowed === null) return null;
+    if (!allowed) return <LaunchCountdown launchAt={launch.launchAt} offset={launch.offset} message={launch.message} />;
+  }
 
   return (
     <>

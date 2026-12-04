@@ -8,6 +8,8 @@ import { Artwork, Button, Icon } from '../components/ui/kit';
 import { colors, space, type, fonts } from '../theme';
 import { openPrivacy, openTerms } from '../utils/links';
 import { useSession } from '../services/session';
+import { useLaunch } from '../services/launch';
+import LaunchCountdown from '../components/LaunchCountdown';
 
 const POINTS = [
   { icon: 'upload-cloud', text: 'Post your songs, beats and loops' },
@@ -18,7 +20,10 @@ const POINTS = [
 export default function Welcome() {
   const insets = useSafeAreaInsets();
   const { status } = useSession();
+  const launch = useLaunch();
   if (status === 'in') return <Redirect href="/feed" />;
+  // Before launch: the countdown instead of "Create an account"
+  if (launch.status === 'closed') return <LaunchCountdown launchAt={launch.launchAt} offset={launch.offset} />;
   return (
     <SafeAreaView style={styles.screen} edges={['bottom']}>
       <Artwork seed="featureme" height={240 + insets.top} rounded={0}>

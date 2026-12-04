@@ -2,7 +2,7 @@
 // Or Sign in with Apple / Google at the top, which skips to picking a username (app/choose-username.jsx).
 import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { router } from 'expo-router';
+import { Redirect, router } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { Image } from 'expo-image';
 import AuthLayout, { PasswordToggle } from '../components/AuthLayout';
@@ -11,13 +11,21 @@ import { colors, type, fonts } from '../theme';
 import api, { errorMessage } from '../services/api';
 import { logIn } from '../services/session';
 import SocialSignInButtons from '../components/SocialSignInButtons';
+import { useLaunch } from '../services/launch';
 
 const PASSWORD_MIN = 6;
 const RESEND_SECONDS = 30;
 // The website only asks for 3+ characters; spaces and slashes would break profile links
 const USERNAME_RULE = /^[^\s/\\?#]{3,30}$/;
 
+// Before launch nobody can sign up (the server refuses too): back to the countdown
 export default function Signup() {
+  const launch = useLaunch();
+  if (launch.status === 'closed') return <Redirect href="/" />;
+  return <SignupForm />;
+}
+
+function SignupForm() {
   const [step, setStep] = useState(1);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');

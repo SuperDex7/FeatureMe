@@ -124,6 +124,10 @@ jobs:
               - FRONTEND_URL=${{ secrets.FRONTEND_URL }}
               - REPORTS_EMAIL=${{ secrets.REPORTS_EMAIL }}
               - ADMIN_USER_IDS=${{ secrets.ADMIN_USER_IDS }}
+              # Launch: Monday Dec 7 2026, 12 PM Central. To open earlier/later, set the LAUNCH_AT
+              # repository variable (Settings > Secrets and variables > Actions > Variables) and redeploy.
+              - LAUNCH_AT=${{ vars.LAUNCH_AT || '2026-12-07T18:00:00Z' }}
+              - EARLY_ACCESS_USER_IDS=${{ secrets.EARLY_ACCESS_USER_IDS }}
               - REDIS_HOST=${{ secrets.REDIS_HOST }}
               - REDIS_PORT=${{ secrets.REDIS_PORT }}
               - REDIS_PASSWORD=${{ secrets.REDIS_PASSWORD }}

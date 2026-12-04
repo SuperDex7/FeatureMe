@@ -90,6 +90,15 @@ public class SocialSignInController {
         this.mongo = mongo;
     }
 
+    // Before launch only admins and early-access accounts can log in, and nobody can sign up.
+    // Optional, so tests that build this by hand behave as after launch.
+    private Feat.FeatureMe.Service.LaunchGate launchGate;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setLaunchGate(Feat.FeatureMe.Service.LaunchGate launchGate) {
+        this.launchGate = launchGate;
+    }
+
     /** What the app and website need to show the buttons: client IDs, "" where not set up yet */
     @GetMapping("/auth/social/config")
     public Map<String, String> config() {
@@ -143,12 +152,14 @@ public class SocialSignInController {
                     throw new SaleException(HttpStatus.CONFLICT, "That email's FeatureMe account is linked to a different "
                         + who.provider().label + " account. Log in with your password.");
                 }
+                if (launchGate != null) launchGate.requireCanLogIn(user, Instant.now());
                 link(user, who, appleRefreshToken.get());
             }
         }
         if (user != null) return logIn(user, response);
 
         // New here: keep what they told us while they pick a username
+        if (launchGate != null) launchGate.requireOpenForSignUp(Instant.now());
         if (who.email() == null) {
             throw new SaleException(HttpStatus.BAD_REQUEST, who.provider() == Provider.APPLE
                 ? "Apple didn't share an email. In iPhone Settings > Apple Account > Sign in with Apple, stop using it for FeatureMe, then try again."
@@ -173,6 +184,7 @@ public class SocialSignInController {
     /** { ticket, userName } — finishes a new account and logs in */
     @PostMapping("/auth/social/create")
     public ResponseEntity<?> create(@RequestBody Map<String, String> body, HttpServletResponse response) {
+        if (launchGate != null) launchGate.requireOpenForSignUp(Instant.now());
         String ticket = get(body, "ticket");
         Document pending = ticket == null ? null : mongo.findById(ticket, Document.class, SIGNUPS);
         if (pending == null || !(pending.get("expireAt") instanceof Date until) || until.before(new Date())) {
@@ -339,6 +351,7 @@ public class SocialSignInController {
         if ("BANNED".equals(user.getRole())) {
             throw new SaleException(HttpStatus.FORBIDDEN, "This account has been banned.");
         }
+        if (launchGate != null) launchGate.requireCanLogIn(user, Instant.now());
         String token = jwtService.generateToken(user.getEmail(), user.getRole(), user.getEmail());
         response.addHeader(HttpHeaders.SET_COOKIE, UserController.sessionCookie(token, Duration.ofHours(24)).toString());
         Map<String, Object> result = new HashMap<>();

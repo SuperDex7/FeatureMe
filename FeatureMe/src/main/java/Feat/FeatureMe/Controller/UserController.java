@@ -85,6 +85,15 @@ public class UserController {
         this.emailVerificationService = emailVerificationService;
     }
 
+    // Before launch only admins and early-access accounts can log in, and nobody can sign up.
+    // Optional, so tests that build this by hand behave as after launch.
+    private Feat.FeatureMe.Service.LaunchGate launchGate;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setLaunchGate(Feat.FeatureMe.Service.LaunchGate launchGate) {
+        this.launchGate = launchGate;
+    }
+
     private static final java.util.regex.Pattern EMAIL_FORMAT = java.util.regex.Pattern.compile("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$");
 
     /**
@@ -93,6 +102,9 @@ public class UserController {
      */
     @PostMapping("/auth/email-verification/send")
     public ResponseEntity<Map<String, String>> sendSignupCode(@RequestBody Map<String, String> request) {
+        if (launchGate != null && !launchGate.isOpen(java.time.Instant.now())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", launchGate.message(), "code", "NOT_LAUNCHED"));
+        }
         String email = request.get("email") == null ? "" : request.get("email").trim();
         if (!EMAIL_FORMAT.matcher(email).matches() || email.length() > 100) {
             return ResponseEntity.badRequest().body(Map.of("error", "Enter a valid email address."));
@@ -253,6 +265,9 @@ public class UserController {
     @RequestPart(value = "pp", required = false) MultipartFile pp,
     @RequestPart(value = "banner", required = false) MultipartFile banner,
     @RequestParam(value = "verificationToken", required = false) String verificationToken) throws IOException {
+        if (launchGate != null && !launchGate.isOpen(java.time.Instant.now())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", launchGate.message(), "code", "NOT_LAUNCHED"));
+        }
 
         ObjectMapper mapper = new ObjectMapper();
         User submitted = mapper.readValue(userJson, User.class);
@@ -515,6 +530,9 @@ public class UserController {
             User user = userService.authenticateUser(usernameOrEmail, password);
             if ("BANNED".equals(user.getRole())) {
                 return ResponseEntity.status(HttpStatus.FORBIDDEN).body("This account has been banned.");
+            }
+            if (launchGate != null && !launchGate.canEnter(user, java.time.Instant.now())) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", launchGate.message(), "code", "NOT_LAUNCHED"));
             }
             
             // Generate JWT token with role and email claims for optimization

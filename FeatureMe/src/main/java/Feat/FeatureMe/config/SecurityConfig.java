@@ -34,7 +34,8 @@ public class SecurityConfig /*extends WebSecurityConfigurationAdapter*/ {
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity httpSecurity, CachedUserDetailsService cachedUserDetailsService,
-            org.springframework.beans.factory.ObjectProvider<Feat.FeatureMe.Service.ModerationGate> moderationGate) throws Exception{
+            org.springframework.beans.factory.ObjectProvider<Feat.FeatureMe.Service.ModerationGate> moderationGate,
+            org.springframework.beans.factory.ObjectProvider<Feat.FeatureMe.Service.LaunchGate> launchGate) throws Exception{
         return httpSecurity
             .cors(cors -> cors.configurationSource(corsConfigurationSource()))
             .csrf(csrf -> csrf.disable())
@@ -45,6 +46,8 @@ public class SecurityConfig /*extends WebSecurityConfigurationAdapter*/ {
 
                 // Signup, login, password reset, availability checks
                 registry.requestMatchers("/api/user/auth/**").permitAll();
+                // Whether FeatureMe has launched yet (the countdown)
+                registry.requestMatchers(HttpMethod.GET, "/api/launch").permitAll();
 
                 // Payment provider callbacks (no user session; Stripe verifies its signature)
                 registry.requestMatchers(HttpMethod.POST, "/api/payment/webhook").permitAll();
@@ -73,6 +76,8 @@ public class SecurityConfig /*extends WebSecurityConfigurationAdapter*/ {
             .addFilterBefore(optimizedJwtAuthenticationFilter(cachedUserDetailsService), UsernamePasswordAuthenticationFilter.class)
             // Banned and timed-out accounts (a plain object, so it only runs in this chain)
             .addFilterAfter(new ModerationFilter(moderationGate), OptimizedJwtAuthenticationFilter.class)
+            // Before launch only admins and early-access accounts get in (LaunchGate)
+            .addFilterAfter(new LaunchFilter(launchGate), ModerationFilter.class)
             .exceptionHandling(exception -> exception
             .authenticationEntryPoint((request, response, authException) -> {
                 // Not logged in. "code" tells clients whether a session just ended
