@@ -88,7 +88,7 @@ export default function RootLayout() {
               <Stack.Screen name="index" />
               <Stack.Screen name="login" />
               <Stack.Screen name="signup" />
-              <Stack.Screen name="apple-username" />
+              <Stack.Screen name="choose-username" />
               <Stack.Screen name="forgot-password" />
               <Stack.Screen name="open-website" />
               <Stack.Screen name="+not-found" />

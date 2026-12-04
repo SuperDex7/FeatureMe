@@ -8,7 +8,7 @@ import { colors, space, type } from '../theme';
 import { errorMessage } from '../services/api';
 import { changePassword, deleteAccount } from '../services/content';
 import { logOut, useBlocked, useSession } from '../services/session';
-import { getSignInMethods, linkApple, unlinkApple, useAppleSignInAvailable } from '../services/appleSignIn';
+import { getSignInMethods, linkProvider, unlinkProvider, useSocialSignIn } from '../services/socialSignIn';
 import { openPrivacy, openTerms, openWebsite } from '../utils/links';
 
 function Row({ icon, label, detail, onPress, danger, last }) {
@@ -33,32 +33,34 @@ export default function Settings() {
   const { user: me } = useSession();
   const blocked = useBlocked();
   const [showPassword, setShowPassword] = useState(false);
-  // { apple, password }: which ways this account can sign in (null while loading)
+  // { apple, google, password }: which ways this account can sign in (null while loading)
   const [methods, setMethods] = useState(null);
-  const appleAvailable = useAppleSignInAvailable();
+  const available = useSocialSignIn();
 
   const loadMethods = useCallback(() => getSignInMethods().then(setMethods).catch(() => {}), []);
   useEffect(() => { loadMethods(); }, [loadMethods]);
   const hasPassword = methods?.password !== false;
 
-  const toggleApple = () => {
+  const toggle = (provider) => () => {
     if (!methods) return;
-    if (!methods.apple) {
-      linkApple()
-        .then((linked) => { if (linked) { loadMethods(); Alert.alert('Sign in with Apple is on', 'You can now log in with Apple as well.'); } })
-        .catch((err) => Alert.alert("Couldn't turn on Sign in with Apple", errorMessage(err)));
+    const name = provider === 'apple' ? 'Apple' : 'Google';
+    if (!methods[provider]) {
+      linkProvider(provider)
+        .then((next) => { if (next) { setMethods(next); Alert.alert(`Sign in with ${name} is on`, `You can now log in with ${name} as well.`); } })
+        .catch((err) => Alert.alert(`Couldn't turn on Sign in with ${name}`, errorMessage(err)));
       return;
     }
-    if (!methods.password) {
-      Alert.alert('Set a password first', 'Apple is your only way to log in right now. Set a password below, then you can stop using Apple.');
+    const other = provider === 'apple' ? methods.google : methods.apple;
+    if (!methods.password && !other) {
+      Alert.alert('Set a password first', `${name} is your only way to log in right now. Set a password below, then you can stop using ${name}.`);
       return;
     }
-    Alert.alert('Stop signing in with Apple?', 'You\'ll log in with your username or email and password.', [
+    Alert.alert(`Stop signing in with ${name}?`, 'You can still log in the other ways you have set up.', [
       { text: 'Cancel', style: 'cancel' },
       {
-        text: 'Stop using Apple',
+        text: `Stop using ${name}`,
         style: 'destructive',
-        onPress: () => unlinkApple().then(loadMethods).catch((err) => Alert.alert("Couldn't change that", errorMessage(err))),
+        onPress: () => unlinkProvider(provider).then(setMethods).catch((err) => Alert.alert("Couldn't change that", errorMessage(err))),
       },
     ]);
   };
@@ -117,8 +119,11 @@ export default function Settings() {
         </Section>
 
         <Section title="Account">
-          {methods && (appleAvailable || methods.apple) ? (
-            <Row icon="key" label="Sign in with Apple" detail={methods.apple ? 'On' : 'Off'} onPress={toggleApple} />
+          {methods && (available.apple || methods.apple) ? (
+            <Row icon="key" label="Sign in with Apple" detail={methods.apple ? 'On' : 'Off'} onPress={toggle('apple')} />
+          ) : null}
+          {methods && (available.google || methods.google) ? (
+            <Row icon="key" label="Sign in with Google" detail={methods.google ? 'On' : 'Off'} onPress={toggle('google')} />
           ) : null}
           <Row icon="lock" label={hasPassword ? 'Change password' : 'Set a password'} onPress={() => setShowPassword((s) => !s)} last={!showPassword} />
           {showPassword ? <PasswordForm hasPassword={hasPassword} onDone={() => { setShowPassword(false); loadMethods(); }} /> : null}

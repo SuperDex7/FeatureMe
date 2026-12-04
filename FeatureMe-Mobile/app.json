@@ -70,7 +70,8 @@
       "router": {},
       "eas": {
         "projectId": "7676bcf8-47df-475c-8843-fbaa449d90ae"
-      }
+      },
+      "googleIosClientId": ""
     }
   }
 }

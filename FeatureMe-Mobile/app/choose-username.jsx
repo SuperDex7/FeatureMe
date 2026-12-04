@@ -1,16 +1,16 @@
-// After Sign in with Apple, someone new picks their username, and the account is made.
+// After Sign in with Apple or Google, someone new picks their username, and the account is made.
 import React, { useEffect, useState } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
 import AuthLayout from '../components/AuthLayout';
 import { Button, Field, Icon, Notice } from '../components/ui/kit';
 import { colors } from '../theme';
 import api, { errorMessage } from '../services/api';
-import { finishAppleSignup } from '../services/appleSignIn';
+import { finishSocialSignup } from '../services/socialSignIn';
 
 // Same rule as the sign-up screen and the server
 const USERNAME_RULE = /^[^\s/\\?#]{3,30}$/;
 
-export default function AppleUsername() {
+export default function ChooseUsername() {
   const { ticket, suggested } = useLocalSearchParams();
   const [userName, setUserName] = useState(typeof suggested === 'string' ? suggested : '');
   const [nameCheck, setNameCheck] = useState({ name: '', available: null });
@@ -40,7 +40,7 @@ export default function AppleUsername() {
     setBusy(true);
     setError(null);
     try {
-      const result = await finishAppleSignup(String(ticket || ''), name);
+      const result = await finishSocialSignup(String(ticket || ''), name);
       if (!result.ok) {
         setError(result.error);
         setBusy(false);
@@ -49,7 +49,7 @@ export default function AppleUsername() {
     } catch (err) {
       if (err.response?.status === 410) {
         setBusy(false);
-        setError('That took too long. Go back and sign in with Apple again.');
+        setError('That took too long. Go back and sign in again.');
         return;
       }
       setError(errorMessage(err, "Couldn't create your account. Try again."));
