@@ -97,6 +97,9 @@ public class User implements UserDetails{
     private String banReason;
     private Instant bannedAt;
     private String roleBeforeBan;
+    // Signed up before launch ("reserved" their name); gets the "We're live" email once
+    private Instant reservedAt;
+    private Instant launchEmailSentAt;
 
     public User() { }
    
@@ -336,6 +339,22 @@ public class User implements UserDetails{
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public Instant getReservedAt() {
+        return reservedAt;
+    }
+
+    public void setReservedAt(Instant reservedAt) {
+        this.reservedAt = reservedAt;
+    }
+
+    public Instant getLaunchEmailSentAt() {
+        return launchEmailSentAt;
+    }
+
+    public void setLaunchEmailSentAt(Instant launchEmailSentAt) {
+        this.launchEmailSentAt = launchEmailSentAt;
     }
 
     public List<CommentedOnDTO> getComments() {

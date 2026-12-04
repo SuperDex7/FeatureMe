@@ -159,7 +159,6 @@ public class SocialSignInController {
         if (user != null) return logIn(user, response);
 
         // New here: keep what they told us while they pick a username
-        if (launchGate != null) launchGate.requireOpenForSignUp(Instant.now());
         if (who.email() == null) {
             throw new SaleException(HttpStatus.BAD_REQUEST, who.provider() == Provider.APPLE
                 ? "Apple didn't share an email. In iPhone Settings > Apple Account > Sign in with Apple, stop using it for FeatureMe, then try again."
@@ -184,7 +183,6 @@ public class SocialSignInController {
     /** { ticket, userName } — finishes a new account and logs in */
     @PostMapping("/auth/social/create")
     public ResponseEntity<?> create(@RequestBody Map<String, String> body, HttpServletResponse response) {
-        if (launchGate != null) launchGate.requireOpenForSignUp(Instant.now());
         String ticket = get(body, "ticket");
         Document pending = ticket == null ? null : mongo.findById(ticket, Document.class, SIGNUPS);
         if (pending == null || !(pending.get("expireAt") instanceof Date until) || until.before(new Date())) {
@@ -221,6 +219,8 @@ public class SocialSignInController {
             user.setGoogleId(providerId);
         }
         user.setRole("USER");
+        boolean reserved = launchGate != null && !launchGate.isOpen(Instant.now());
+        if (reserved) user.setReservedAt(Instant.now()); // emailed when FeatureMe opens
         user.setBio("");
         user.setAbout("");
         user.setLocation("");
@@ -238,6 +238,14 @@ public class SocialSignInController {
             throw new SaleException(HttpStatus.CONFLICT, "That username was just taken. Pick another.");
         }
         mongo.remove(new Query(Criteria.where("_id").is(ticket)), SIGNUPS);
+        if (reserved && launchGate.reservesOnly(created, Instant.now())) {
+            // Before launch: the name is theirs, but no login until it opens
+            Map<String, Object> result = new HashMap<>();
+            result.put("status", "reserved");
+            result.put("username", created.getUserName());
+            result.put("launchAt", launchGate.launchAt().toString());
+            return ResponseEntity.ok(result);
+        }
         return logIn(created, response);
     }
 

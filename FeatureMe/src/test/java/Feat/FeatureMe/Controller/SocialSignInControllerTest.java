@@ -34,6 +34,8 @@ import Feat.FeatureMe.Service.AppleSignInService;
 import Feat.FeatureMe.Service.GoogleSignInService;
 import Feat.FeatureMe.Service.JwtService;
 import Feat.FeatureMe.Service.SaleException;
+import Feat.FeatureMe.Service.AdminAccess;
+import Feat.FeatureMe.Service.LaunchGate;
 import Feat.FeatureMe.Service.UserService;
 
 @DisplayName("Sign in with Apple and Google: accounts")
@@ -195,6 +197,29 @@ class SocialSignInControllerTest {
         assertThat(saved.getValue().isNoPassword()).isTrue();
         assertThat(saved.getValue().getPassword()).isEqualTo("random-hash");
         assertThat(saved.getValue().getRole()).isEqualTo("USER");
+    }
+
+    @Test
+    @DisplayName("before launch, a new Google account reserves the name and isn't logged in; existing accounts can't log in")
+    void beforeLaunch() {
+        Instant launch = Instant.now().plusSeconds(3600);
+        controller.setLaunchGate(new LaunchGate(launch.toString(), "", new AdminAccess(""), users));
+        when(mongo.findById("t1", Document.class, SocialSignInController.SIGNUPS)).thenReturn(pendingFor("GOOGLE", "google-1"));
+        when(users.unusablePassword()).thenReturn("random-hash");
+        when(users.createUserWithEncodedPassword(any(User.class))).thenAnswer(call -> call.getArgument(0));
+
+        assertThat(body(controller.create(Map.of("ticket", "t1", "userName", "jane"), response)))
+            .containsEntry("status", "reserved").containsEntry("username", "jane").doesNotContainKey("token");
+        assertThat(response.getHeader("Set-Cookie")).isNull();
+        ArgumentCaptor<User> saved = ArgumentCaptor.forClass(User.class);
+        verify(users).createUserWithEncodedPassword(saved.capture());
+        assertThat(saved.getValue().getReservedAt()).isNotNull();
+
+        User jane = user("u1", "jane", "jane@example.com");
+        jane.setGoogleId("google-1");
+        when(users.findByGoogleId("google-1")).thenReturn(Optional.of(jane));
+        assertThatThrownBy(() -> controller.google(Map.of("idToken", "good"), response))
+            .isInstanceOf(SaleException.class).hasMessageContaining("FeatureMe opens");
     }
 
     @Test

@@ -44,6 +44,7 @@ const router = createBrowserRouter([
       {path: "/profile/:username", element: <ProtectedRoute><Profile/></ProtectedRoute>},
       {path: 'signup', element: <SignupPage />},
       {path: 'login', element: <LoginPage />},
+      {path: 'reserved', element: null}, // drawn by AppShell (before launch)
       {path: 'choose-username', element: <ChooseUsernamePage />},
       {path: 'forgot-password', element: <ForgotPasswordPage />},
       {path: 'terms', element: <TermsPage />},

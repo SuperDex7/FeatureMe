@@ -102,9 +102,6 @@ public class UserController {
      */
     @PostMapping("/auth/email-verification/send")
     public ResponseEntity<Map<String, String>> sendSignupCode(@RequestBody Map<String, String> request) {
-        if (launchGate != null && !launchGate.isOpen(java.time.Instant.now())) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", launchGate.message(), "code", "NOT_LAUNCHED"));
-        }
         String email = request.get("email") == null ? "" : request.get("email").trim();
         if (!EMAIL_FORMAT.matcher(email).matches() || email.length() > 100) {
             return ResponseEntity.badRequest().body(Map.of("error", "Enter a valid email address."));
@@ -265,9 +262,6 @@ public class UserController {
     @RequestPart(value = "pp", required = false) MultipartFile pp,
     @RequestPart(value = "banner", required = false) MultipartFile banner,
     @RequestParam(value = "verificationToken", required = false) String verificationToken) throws IOException {
-        if (launchGate != null && !launchGate.isOpen(java.time.Instant.now())) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", launchGate.message(), "code", "NOT_LAUNCHED"));
-        }
 
         ObjectMapper mapper = new ObjectMapper();
         User submitted = mapper.readValue(userJson, User.class);
@@ -290,6 +284,9 @@ public class UserController {
         user.setEmailConfirmed(true); // they typed the code we emailed (checked just above)
         user.setPassword(password);
         user.setRole("USER");
+        // Before launch this reserves the name; they're emailed when FeatureMe opens
+        boolean reserved = launchGate != null && !launchGate.isOpen(java.time.Instant.now());
+        if (reserved) user.setReservedAt(java.time.Instant.now());
         user.setBio(trimTo(submitted.getBio(), 50));
         user.setAbout(trimTo(submitted.getAbout(), 250));
         user.setLocation(trimTo(submitted.getLocation(), 50));
@@ -362,6 +359,10 @@ public class UserController {
             User createdUser = userService.createUser(user);
             emailVerificationService.consume(email);
             // Never send the saved entity back: it includes the password hash
+            if (reserved && launchGate.reservesOnly(createdUser, java.time.Instant.now())) {
+                return ResponseEntity.ok(Map.of("message", "Username reserved", "userName", createdUser.getUserName(),
+                    "reserved", true, "launchAt", launchGate.launchAt().toString()));
+            }
             return ResponseEntity.ok(Map.of("message", "Account created", "userName", createdUser.getUserName()));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.status(HttpStatus.CONFLICT).body(e.getMessage());

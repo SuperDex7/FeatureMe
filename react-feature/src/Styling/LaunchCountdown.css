@@ -99,3 +99,23 @@
     gap: var(--fm-space-2);
   }
 }
+
+.fm-launch__cta {
+  margin-top: var(--fm-space-2);
+  min-height: 48px;
+  padding-inline: var(--fm-space-6);
+  font-size: 1rem;
+}
+
+.fm-launch__login {
+  margin-top: var(--fm-space-2);
+}
+
+.fm-launch__badge {
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(143, 126, 245, 0.14);
+  color: var(--fm-accent-text, var(--fm-accent));
+  font-weight: 600;
+  font-size: 0.85rem;
+}

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { launchState, subscribeLaunch } from "../services/launch";
 import { useNavigate } from "react-router-dom";
 import axios from "axios";
 import AuthLayout, { AuthAlert, PasswordField } from "../Components/AuthLayout";
@@ -31,6 +32,7 @@ function Availability({ state, okText }) {
 function SignupPage() {
   const navigate = useNavigate();
   const [step, setStep] = useState(1);
+  const beforeLaunch = useSyncExternalStore(subscribeLaunch, launchState).status === "closed";
   const [form, setForm] = useState({ email: "", password: "", confirmPassword: "", userName: "", bio: "", location: "", about: "" });
   const [showPassword, setShowPassword] = useState(false);
   const [emailCheck, setEmailCheck] = useState({ isValidating: false, available: null, error: null });
@@ -181,7 +183,9 @@ function SignupPage() {
     if (bannerFile) data.append("banner", bannerFile);
     data.append("verificationToken", verificationToken);
     try {
-      await axios.post(`${baseURL}/user/auth/create`, data, { headers: { "Content-Type": "multipart/form-data" }, timeout: 30000 });
+      const { data: made } = await axios.post(`${baseURL}/user/auth/create`, data, { headers: { "Content-Type": "multipart/form-data" }, timeout: 30000 });
+      // Before launch the name is reserved: no login until FeatureMe opens
+      if (made?.reserved) return navigate("/reserved", { replace: true, state: { userName: made.userName } });
       navigate("/login", { state: { notice: "Your account is ready. Log in to get started." } });
     } catch (err) {
       console.error("Signup error:", err);
@@ -218,7 +222,13 @@ function SignupPage() {
 
   if (step === 1) {
     return (
-      <AuthLayout title="Create your account" subtitle="Join the artists sharing and featuring on each other's music." footer={footer}>
+      <AuthLayout
+        title={beforeLaunch ? "Reserve your username" : "Create your account"}
+        subtitle={beforeLaunch
+          ? "FeatureMe isn't open yet. Sign up now to claim your name, and we'll email you when it opens."
+          : "Join the artists sharing and featuring on each other's music."}
+        footer={footer}
+      >
         {progress}
         {error && <AuthAlert>{error}</AuthAlert>}
         <SocialSignInButtons signUp onError={setError} />

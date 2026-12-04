@@ -10,7 +10,7 @@ import { checkLaunch } from '../services/launch';
 
 const pad = (n) => String(n).padStart(2, '0');
 
-export default function LaunchCountdown({ launchAt, offset = 0 }) {
+export default function LaunchCountdown({ launchAt, offset = 0, reservedName }) {
   const [now, setNow] = useState(() => Date.now() + offset);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now() + offset), 1000);
@@ -40,10 +40,22 @@ export default function LaunchCountdown({ launchAt, offset = 0 }) {
     <SafeAreaView style={styles.screen}>
       <View style={styles.center}>
         <Image source={require('../assets/images/PNGs/Logo-Text-White.png')} style={styles.logo} contentFit="contain" accessibilityLabel="FeatureMe" />
-        <Text style={[type.body, { textAlign: 'center' }]}>Make music with people who get it</Text>
-        <Text style={[type.display, { fontSize: 34, textAlign: 'center' }]} accessibilityRole="header">
-          {left > 0 ? 'Opening soon' : 'Opening now…'}
-        </Text>
+        {reservedName ? (
+          <>
+            <View style={styles.badge}><Text style={styles.badgeText}>You're on the list</Text></View>
+            <Text style={[type.display, { fontSize: 30, textAlign: 'center' }]} accessibilityRole="header" numberOfLines={2}>
+              @{reservedName} is yours
+            </Text>
+            <Text style={[type.body, { textAlign: 'center' }]}>We'll email you the moment FeatureMe opens. Log in then to get started.</Text>
+          </>
+        ) : (
+          <>
+            <Text style={[type.body, { textAlign: 'center' }]}>Make music with people who get it</Text>
+            <Text style={[type.display, { fontSize: 34, textAlign: 'center' }]} accessibilityRole="header">
+              {left > 0 ? 'Opening soon' : 'Opening now…'}
+            </Text>
+          </>
+        )}
         <View style={styles.clock} accessible accessibilityRole="timer" accessibilityLabel={`FeatureMe opens ${when}`}>
           {parts.map((p) => (
             <View key={p.label} style={styles.unit}>
@@ -52,10 +64,16 @@ export default function LaunchCountdown({ launchAt, offset = 0 }) {
             </View>
           ))}
         </View>
-        <Text style={[type.body, { textAlign: 'center' }]}>Sign-ups open {when}</Text>
+        <Text style={[type.body, { textAlign: 'center' }]}>Opens {when}</Text>
       </View>
       <View style={styles.actions}>
-        <Button title="Have early access? Log in" variant="secondary" size="lg" onPress={() => router.push('/login')} />
+        {reservedName ? null : <Button title="Reserve your username" size="lg" onPress={() => router.push('/signup')} />}
+        <Button
+          title={reservedName ? 'Have early access? Log in' : 'Log in'}
+          variant="secondary"
+          size="lg"
+          onPress={() => (reservedName ? router.replace('/login') : router.push('/login'))}
+        />
       </View>
     </SafeAreaView>
   );
@@ -78,5 +96,7 @@ const styles = StyleSheet.create({
   },
   num: { color: colors.text, fontSize: 30, fontFamily: fonts.display, fontVariant: ['tabular-nums'] },
   label: { color: colors.muted, fontSize: 12, fontFamily: fonts.w500, textTransform: 'uppercase', letterSpacing: 0.6 },
-  actions: { paddingHorizontal: space[6], paddingBottom: space[4] },
+  actions: { paddingHorizontal: space[6], paddingBottom: space[4], gap: 10 },
+  badge: { paddingHorizontal: 12, paddingVertical: 4, borderRadius: 999, backgroundColor: colors.accentSoft },
+  badgeText: { color: colors.accentText, fontSize: 13, fontFamily: fonts.w600 },
 });

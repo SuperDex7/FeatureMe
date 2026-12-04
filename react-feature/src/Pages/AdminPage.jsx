@@ -6,6 +6,7 @@ import Icon from "../Components/ui/Icon";
 import AdminModeration from "../Components/admin/AdminModeration";
 import ContentReports from "../Components/admin/ContentReports";
 import BugReports from "../Components/admin/BugReports";
+import LaunchEmails from "../Components/admin/LaunchEmails";
 import { closeReport, getMoney, getNumbers, getReports } from "../services/AdminService";
 import { formatCents, saleError } from "../services/SalesService";
 import { REPORT_REASONS } from "../constants/reportReasons";
@@ -212,6 +213,8 @@ function AdminPage() {
             <h1 className="fm-sales__title">Admin</h1>
             <p className="fm-sales__subtitle">Buyer reports, reported content, bug reports, moderation and payments that need a look. Refunds are done in Stripe.</p>
           </header>
+
+          <LaunchEmails />
 
           <ThisWeek />
 

@@ -90,6 +90,7 @@ export default function RootLayout() {
               <Stack.Screen name="index" />
               <Stack.Screen name="login" />
               <Stack.Screen name="signup" />
+              <Stack.Screen name="reserved" options={{ gestureEnabled: false }} />
               <Stack.Screen name="choose-username" />
               <Stack.Screen name="forgot-password" />
               <Stack.Screen name="open-website" />

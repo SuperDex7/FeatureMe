@@ -260,3 +260,17 @@
   color: var(--fm-accent);
   flex: none;
 }
+
+/* Launch: the "FeatureMe is live" email */
+.fm-admin__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fm-space-2);
+}
+
+.fm-admin__notice {
+  margin: 0;
+  padding: var(--fm-space-2) var(--fm-space-3);
+  border-radius: var(--fm-radius-md);
+  background: var(--fm-surface-2);
+}

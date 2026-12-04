@@ -41,6 +41,8 @@ export default function ChooseUsername() {
     setError(null);
     try {
       const result = await finishSocialSignup(String(ticket || ''), name);
+      // Before launch the name is reserved; no login until it opens
+      if (result.reserved) return router.replace({ pathname: '/reserved', params: { name: result.reserved } });
       if (!result.ok) {
         setError(result.error);
         setBusy(false);

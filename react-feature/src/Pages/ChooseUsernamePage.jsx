@@ -46,7 +46,9 @@ function ChooseUsernamePage() {
     if (!ready || busy) return undefined;
     setBusy(true);
     try {
-      await finishSocialSignup(ticket, userName);
+      const { data } = await finishSocialSignup(ticket, userName);
+      // Before launch the name is reserved: no login until FeatureMe opens
+      if (data?.status === "reserved") return navigate("/reserved", { replace: true, state: { userName: data.username } });
       navigate(after, { replace: true });
     } catch (err) {
       setError(err.response?.status === 410

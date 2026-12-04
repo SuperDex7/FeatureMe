@@ -1,11 +1,12 @@
 import { Fragment, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
-import { Outlet, useLocation, useNavigate, useNavigationType } from "react-router-dom";
+import { Navigate, Outlet, useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import { checkLogin } from "../services/AuthService";
 import { checkLaunch, launchState, subscribeLaunch } from "../services/launch";
 import LaunchCountdown from "./LaunchCountdown";
 
-// Before launch these still open for everyone (logging in, and the legal pages)
-const OPEN_BEFORE_LAUNCH = ["/login", "/forgot-password", "/terms", "/privacy-policy", "/seller-terms", "/buyer-terms"];
+// Before launch these still open for everyone: logging in, signing up (which reserves
+// the name until launch), and the legal pages
+const OPEN_BEFORE_LAUNCH = ["/login", "/signup", "/choose-username", "/forgot-password", "/terms", "/privacy-policy", "/seller-terms", "/buyer-terms"];
 
 // Pages that update their own address (search box, opening a chat) and
 // expect to stay as they are while it changes
@@ -125,6 +126,11 @@ function AppShell() {
     : location.pathname + location.search;
 
   if (launch.status === "checking") return null;
+  // Just reserved a name before launch: the countdown, with their name on it
+  if (location.pathname === "/reserved") {
+    if (launch.status !== "closed") return <Navigate to="/login" replace />;
+    return <LaunchCountdown launchAt={launch.launchAt} offset={launch.offset} message={launch.message} reservedName={location.state?.userName} />;
+  }
   if (launch.status === "closed" && !OPEN_BEFORE_LAUNCH.includes(location.pathname)) {
     if (allowed === null) return null;
     if (!allowed) return <LaunchCountdown launchAt={launch.launchAt} offset={launch.offset} message={launch.message} />;

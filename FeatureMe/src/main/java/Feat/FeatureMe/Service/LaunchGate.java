@@ -13,9 +13,10 @@ import Feat.FeatureMe.Entity.User;
 
 /**
  * Before launch (LAUNCH_AT), FeatureMe is closed: the website and the app show a
- * countdown, nobody can make an account, and only admins (ADMIN_USER_IDS) and
- * early-access accounts (EARLY_ACCESS_USER_IDS, e.g. a demo account for App Review)
- * can log in or use anything. At LAUNCH_AT it opens by itself; no app update needed.
+ * countdown, and only admins (ADMIN_USER_IDS) and early-access accounts
+ * (EARLY_ACCESS_USER_IDS, e.g. a demo account for App Review) can log in or use
+ * anything. People can still sign up: that reserves their username, and they're
+ * emailed when it opens (LaunchEmailService). At LAUNCH_AT it opens by itself; no app update needed.
  * An empty LAUNCH_AT means open.
  */
 @Component
@@ -67,8 +68,8 @@ public class LaunchGate {
         if (!canEnter(user, now)) throw new SaleException(HttpStatus.FORBIDDEN, message());
     }
 
-    /** No new accounts before launch */
-    public void requireOpenForSignUp(Instant now) {
-        if (!isOpen(now)) throw new SaleException(HttpStatus.FORBIDDEN, message());
+    /** Signing up now only reserves the name: no login until launch (admins/early access aside) */
+    public boolean reservesOnly(User created, Instant now) {
+        return !canEnter(created, now);
     }
 }

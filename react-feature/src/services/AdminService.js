@@ -40,3 +40,6 @@ export const closeBugReport = (id, outcome, note) =>
   api.post(`/admin/bug-reports/${id}/close`, { outcome, note }).then((r) => r.data);
 export const recordContentReportAction = (id, key, did) =>
   api.post(`/admin/content-reports/${id}/actions`, { key, did }).then((r) => r.data);
+// Launch: people who reserved a name before FeatureMe opened, and the "We're live" email
+export const getLaunchEmails = () => api.get("/launch/emails").then((r) => r.data);
+export const sendLaunchEmails = () => api.post("/launch/emails").then((r) => r.data);

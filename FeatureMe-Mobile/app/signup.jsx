@@ -2,7 +2,7 @@
 // Or Sign in with Apple / Google at the top, which skips to picking a username (app/choose-username.jsx).
 import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Redirect, router } from 'expo-router';
+import { router } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { Image } from 'expo-image';
 import AuthLayout, { PasswordToggle } from '../components/AuthLayout';
@@ -18,14 +18,9 @@ const RESEND_SECONDS = 30;
 // The website only asks for 3+ characters; spaces and slashes would break profile links
 const USERNAME_RULE = /^[^\s/\\?#]{3,30}$/;
 
-// Before launch nobody can sign up (the server refuses too): back to the countdown
 export default function Signup() {
-  const launch = useLaunch();
-  if (launch.status === 'closed') return <Redirect href="/" />;
-  return <SignupForm />;
-}
-
-function SignupForm() {
+  // Before launch, signing up reserves the name; they're emailed when FeatureMe opens
+  const beforeLaunch = useLaunch().status === 'closed';
   const [step, setStep] = useState(1);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -145,7 +140,11 @@ function SignupForm() {
     form.append('verificationToken', token);
     if (photo) form.append('pp', { uri: photo.uri, name: photo.fileName || `profile-${Date.now()}.jpg`, type: photo.mimeType || 'image/jpeg' });
     try {
-      await api.post('/user/auth/create', form, { timeout: 60000 });
+      const { data: made } = await api.post('/user/auth/create', form, { timeout: 60000 });
+      if (made?.reserved) {
+        router.replace({ pathname: '/reserved', params: { name: made.userName } });
+        return;
+      }
     } catch (err) {
       if (err.response?.status === 403) {
         setToken('');
@@ -181,7 +180,13 @@ function SignupForm() {
 
   if (step === 1) {
     return (
-      <AuthLayout title="Create your account" subtitle="Join the artists sharing and featuring on each other's music." footer={footer}>
+      <AuthLayout
+        title={beforeLaunch ? 'Reserve your username' : 'Create your account'}
+        subtitle={beforeLaunch
+          ? "FeatureMe isn't open yet. Sign up now to claim your name, and we'll email you when it opens."
+          : "Join the artists sharing and featuring on each other's music."}
+        footer={footer}
+      >
         <SocialSignInButtons signUp onError={setError} />
         {progress}
         <Field label="Email" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email" textContentType="emailAddress" />
@@ -236,7 +241,7 @@ function SignupForm() {
       <Field label="Bio" value={bio} onChangeText={setBio} maxLength={50} placeholder="Singer, producer, guitarist…" />
       <Field label="Location" value={location} onChangeText={setLocation} maxLength={50} placeholder="City, country" />
       {messages}
-      <Button title="Create account" size="lg" onPress={create} loading={busy} />
+      <Button title={beforeLaunch ? 'Reserve my username' : 'Create account'} size="lg" onPress={create} loading={busy} />
     </AuthLayout>
   );
 }

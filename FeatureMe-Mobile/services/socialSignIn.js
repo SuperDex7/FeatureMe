@@ -115,9 +115,10 @@ export async function socialSignIn(provider) {
   }
 }
 
-/** Finishes a new account with the username they picked, and logs in */
+/** Finishes a new account with the username they picked, and logs in (before launch: { reserved: userName }) */
 export async function finishSocialSignup(ticket, userName) {
   const { data } = await api.post('/user/auth/social/create', { ticket, userName: userName.trim() });
+  if (data?.status === 'reserved') return { ok: true, reserved: data.username };
   return logInWithToken(data?.token);
 }
 

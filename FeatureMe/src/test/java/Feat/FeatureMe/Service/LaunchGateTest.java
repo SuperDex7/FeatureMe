@@ -27,7 +27,7 @@ class LaunchGateTest {
     }
 
     @Test
-    @DisplayName("before launch: admins and early access can log in, nobody else, and no sign-ups")
+    @DisplayName("before launch: admins and early access can log in; anyone else signing up only reserves the name")
     void beforeLaunch() {
         assertThat(gate.isOpen(BEFORE)).isFalse();
         assertThat(gate.canEnter(user("boss-id"), BEFORE)).isTrue();
@@ -36,7 +36,8 @@ class LaunchGateTest {
         assertThat(gate.canEnter((User) null, BEFORE)).isFalse();
         assertThatThrownBy(() -> gate.requireCanLogIn(user("someone"), BEFORE)).isInstanceOf(SaleException.class)
             .hasMessage("FeatureMe opens Monday, December 7 at 12:00 PM Central. See you then!");
-        assertThatThrownBy(() -> gate.requireOpenForSignUp(BEFORE)).isInstanceOf(SaleException.class);
+        assertThat(gate.reservesOnly(user("someone"), BEFORE)).isTrue();
+        assertThat(gate.reservesOnly(user("reviewer-id"), BEFORE)).isFalse();
     }
 
     @Test
@@ -45,7 +46,7 @@ class LaunchGateTest {
         assertThat(gate.isOpen(LAUNCH)).isTrue();
         assertThat(gate.canEnter(user("someone"), AFTER)).isTrue();
         gate.requireCanLogIn(user("someone"), AFTER);
-        gate.requireOpenForSignUp(AFTER);
+        assertThat(gate.reservesOnly(user("someone"), AFTER)).isFalse();
     }
 
     @Test
