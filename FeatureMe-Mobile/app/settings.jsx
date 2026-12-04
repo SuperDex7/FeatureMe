@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import Constants from 'expo-constants';
@@ -8,6 +8,7 @@ import { colors, space, type } from '../theme';
 import { errorMessage } from '../services/api';
 import { changePassword, deleteAccount } from '../services/content';
 import { logOut, useBlocked, useSession } from '../services/session';
+import { getSignInMethods, linkApple, unlinkApple, useAppleSignInAvailable } from '../services/appleSignIn';
 import { openPrivacy, openTerms, openWebsite } from '../utils/links';
 
 function Row({ icon, label, detail, onPress, danger, last }) {
@@ -32,6 +33,35 @@ export default function Settings() {
   const { user: me } = useSession();
   const blocked = useBlocked();
   const [showPassword, setShowPassword] = useState(false);
+  // { apple, password }: which ways this account can sign in (null while loading)
+  const [methods, setMethods] = useState(null);
+  const appleAvailable = useAppleSignInAvailable();
+
+  const loadMethods = useCallback(() => getSignInMethods().then(setMethods).catch(() => {}), []);
+  useEffect(() => { loadMethods(); }, [loadMethods]);
+  const hasPassword = methods?.password !== false;
+
+  const toggleApple = () => {
+    if (!methods) return;
+    if (!methods.apple) {
+      linkApple()
+        .then((linked) => { if (linked) { loadMethods(); Alert.alert('Sign in with Apple is on', 'You can now log in with Apple as well.'); } })
+        .catch((err) => Alert.alert("Couldn't turn on Sign in with Apple", errorMessage(err)));
+      return;
+    }
+    if (!methods.password) {
+      Alert.alert('Set a password first', 'Apple is your only way to log in right now. Set a password below, then you can stop using Apple.');
+      return;
+    }
+    Alert.alert('Stop signing in with Apple?', 'You\'ll log in with your username or email and password.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Stop using Apple',
+        style: 'destructive',
+        onPress: () => unlinkApple().then(loadMethods).catch((err) => Alert.alert("Couldn't change that", errorMessage(err))),
+      },
+    ]);
+  };
 
   const confirmLogOut = () => Alert.alert('Log out?', undefined, [
     { text: 'Cancel', style: 'cancel' },
@@ -87,8 +117,11 @@ export default function Settings() {
         </Section>
 
         <Section title="Account">
-          <Row icon="lock" label="Change password" onPress={() => setShowPassword((s) => !s)} last={!showPassword} />
-          {showPassword ? <PasswordForm onDone={() => setShowPassword(false)} /> : null}
+          {methods && (appleAvailable || methods.apple) ? (
+            <Row icon="key" label="Sign in with Apple" detail={methods.apple ? 'On' : 'Off'} onPress={toggleApple} />
+          ) : null}
+          <Row icon="lock" label={hasPassword ? 'Change password' : 'Set a password'} onPress={() => setShowPassword((s) => !s)} last={!showPassword} />
+          {showPassword ? <PasswordForm hasPassword={hasPassword} onDone={() => { setShowPassword(false); loadMethods(); }} /> : null}
         </Section>
 
         <Section title="About">
@@ -108,7 +141,7 @@ export default function Settings() {
   );
 }
 
-function PasswordForm({ onDone }) {
+function PasswordForm({ hasPassword, onDone }) {
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -121,8 +154,8 @@ function PasswordForm({ onDone }) {
     setBusy(true);
     setError(null);
     try {
-      await changePassword(current, next);
-      Alert.alert('Password changed');
+      await changePassword(hasPassword ? current : undefined, next);
+      Alert.alert(hasPassword ? 'Password changed' : 'Password set', hasPassword ? undefined : 'You can now log in with your email or username and this password too.');
       onDone();
     } catch (err) {
       setError(errorMessage(err, "Couldn't change your password. Check your current password."));
@@ -134,7 +167,7 @@ function PasswordForm({ onDone }) {
 
   return (
     <View style={[styles.inner, { gap: 12 }]}>
-      <Field label="Current password" value={current} onChangeText={setCurrent} secureTextEntry autoComplete="current-password" textContentType="password" />
+      {hasPassword ? <Field label="Current password" value={current} onChangeText={setCurrent} secureTextEntry autoComplete="current-password" textContentType="password" /> : null}
       <Field label="New password" value={next} onChangeText={setNext} secureTextEntry autoComplete="new-password" textContentType="newPassword" />
       <Field label="Confirm new password" value={confirm} onChangeText={setConfirm} secureTextEntry autoComplete="new-password" textContentType="newPassword" />
       {error ? <Notice tone="danger" icon="alert-circle">{error}</Notice> : null}

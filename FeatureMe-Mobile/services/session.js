@@ -95,6 +95,19 @@ export async function logIn(username, password) {
   }
 }
 
+/** Logs in with a token the server already gave (Sign in with Apple). Returns { ok } or { ok: false, error } */
+export async function logInWithToken(token) {
+  if (!token) return { ok: false, error: 'Login failed. Try again.' };
+  await saveToken(token);
+  try {
+    const me = await refreshMe();
+    if (!me) return { ok: false, error: 'This account is suspended.' };
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: errorMessage(error, 'Login failed. Try again.') };
+  }
+}
+
 // Run just before logging out, while the login still works (e.g. to stop this phone's pushes)
 const logoutHooks = new Set();
 export function beforeLogOut(hook) {

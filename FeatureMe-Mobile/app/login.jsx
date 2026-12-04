@@ -5,6 +5,7 @@ import AuthLayout, { PasswordToggle } from '../components/AuthLayout';
 import { Button, Field, Notice } from '../components/ui/kit';
 import { colors, type, fonts } from '../theme';
 import { logIn } from '../services/session';
+import AppleSignInButton from '../components/AppleSignInButton';
 
 export default function Login() {
   const [username, setUsername] = useState('');
@@ -40,6 +41,7 @@ export default function Login() {
         </Text>
       )}
     >
+      <AppleSignInButton onError={setError} />
       <Field
         label="Username or email"
         value={username}

@@ -1,4 +1,5 @@
-// Create an account: email and password, email code, username, optional profile (same steps as the website)
+// Create an account: email and password, email code, username, optional profile (same steps as the website).
+// Or Sign in with Apple at the top, which skips to picking a username (app/apple-username.jsx).
 import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
@@ -9,6 +10,7 @@ import { Avatar, Button, Field, Icon, Notice } from '../components/ui/kit';
 import { colors, type, fonts } from '../theme';
 import api, { errorMessage } from '../services/api';
 import { logIn } from '../services/session';
+import AppleSignInButton from '../components/AppleSignInButton';
 
 const PASSWORD_MIN = 6;
 const RESEND_SECONDS = 30;
@@ -172,6 +174,7 @@ export default function Signup() {
   if (step === 1) {
     return (
       <AuthLayout title="Create your account" subtitle="Join the artists sharing and featuring on each other's music." footer={footer}>
+        <AppleSignInButton signUp onError={setError} />
         {progress}
         <Field label="Email" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email" textContentType="emailAddress" />
         <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry={!show} autoComplete="new-password" textContentType="newPassword" hint={`At least ${PASSWORD_MIN} characters`} right={<PasswordToggle shown={show} onToggle={() => setShow((s) => !s)} />} />
