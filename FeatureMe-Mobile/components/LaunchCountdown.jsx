@@ -69,7 +69,7 @@ export default function LaunchCountdown({ launchAt, offset = 0, reservedName }) 
       <View style={styles.actions}>
         {reservedName ? null : <Button title="Reserve your username" size="lg" onPress={() => router.push('/signup')} />}
         <Button
-          title={reservedName ? 'Have early access? Log in' : 'Log in'}
+          title="Have early access? Log in"
           variant="secondary"
           size="lg"
           onPress={() => (reservedName ? router.replace('/login') : router.push('/login'))}

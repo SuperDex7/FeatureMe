@@ -57,7 +57,7 @@ function LaunchCountdown({ launchAt, offset = 0, message, reservedName }) {
       {!reservedName && (
         <a className="fm-btn fm-btn--primary fm-launch__cta" href="/signup">Reserve your username</a>
       )}
-      <a className="fm-launch__login" href="/login">{reservedName ? "Have early access? Log in" : "Already have an account or early access? Log in"}</a>
+      <a className="fm-launch__login" href="/login">Have early access? Log in</a>
     </main>
   );
 }
