@@ -32,3 +32,9 @@ export const getContentReports = (status = "open", page = 0) =>
   api.get("/admin/content-reports", { params: { status, page } }).then((r) => r.data);
 export const closeContentReport = (id, outcome, note) =>
   api.post(`/admin/content-reports/${id}/close`, { outcome, note }).then((r) => r.data);
+
+// "Report a bug" reports
+export const getBugReports = (status = "open", page = 0) =>
+  api.get("/admin/bug-reports", { params: { status, page } }).then((r) => r.data);
+export const closeBugReport = (id, outcome, note) =>
+  api.post(`/admin/bug-reports/${id}/close`, { outcome, note }).then((r) => r.data);

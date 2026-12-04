@@ -1,3 +1,5 @@
+import { useState } from "react";
+import BugReportDialog from "./BugReportDialog";
 import "./Footer.css";
 
 const COLUMNS = [
@@ -36,6 +38,7 @@ const SOCIAL = [
 ];
 
 function Footer() {
+  const [reporting, setReporting] = useState(false);
   return (
     <footer className="fm-footer">
       <div className="fm-footer__inner">
@@ -61,6 +64,9 @@ function Footer() {
                 {column.links.map((link) => (
                   <li key={link.href}><a href={link.href}>{link.label}</a></li>
                 ))}
+                {column.title === "FeatureMe" && (
+                  <li><button type="button" className="fm-footer__link-btn" onClick={() => setReporting(true)}>Report a bug</button></li>
+                )}
               </ul>
             </div>
           ))}
@@ -74,6 +80,7 @@ function Footer() {
           <a href="https://www.instagram.com/janeymitch2/" target="_blank" rel="noopener noreferrer">janeymitch2</a>
         </p>
       </div>
+      <BugReportDialog open={reporting} onClose={() => setReporting(false)} />
     </footer>
   );
 }
