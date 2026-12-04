@@ -84,13 +84,29 @@ public class NotificationService implements ApplicationRunner {
                 "blocks")) {
             return;
         }
-        Notification saved = repository.save(new Notification(recipient, refId, actor, text, Instant.now(), type));
+        Instant now = Instant.now();
+        if (isRepeat(recipient, refId, actor, text, pushKind, now)) return;
+        Notification saved = repository.save(new Notification(recipient, refId, actor, text, now, type));
         if (live != null && saved != null) live.notification(recipient, saved.toDTO());
         if (push != null && pushKind != null && !recipient.equals(actor)) {
             boolean fromFeatureMe = actor == null || actor.isBlank() || "System".equals(actor);
-            push.send(recipient, pushKind, fromFeatureMe ? "FeatureMe" : actor, text,
+            push.send(recipient, pushKind, fromFeatureMe ? null : actor, refId, fromFeatureMe ? "FeatureMe" : actor, text,
                 pushUrl != null ? pushUrl : screenFor(refId, actor, type));
         }
+    }
+
+    /**
+     * The same like, follow or download from the same person in the last day
+     * is already in their list (e.g. downloading a track five times): don't
+     * add it again. Comments and everything else are always new.
+     */
+    private boolean isRepeat(String recipient, String refId, String actor, String text, PushService.Kind kind, Instant now) {
+        if (kind != PushService.Kind.LIKES && kind != PushService.Kind.FOLLOWS && kind != PushService.Kind.DOWNLOADS) return false;
+        if (actor == null || actor.isBlank()) return false;
+        Criteria same = Criteria.where("recipient").is(recipient).and("actor").is(actor).and("text").is(text)
+            .and("time").gte(now.minus(PushService.REPEAT_WINDOW));
+        if (refId != null) same = same.and("refId").is(refId);
+        return mongoTemplate.exists(new Query(same), Notification.class);
     }
 
     /** The app screen a notification opens (same as the app's notification list) */

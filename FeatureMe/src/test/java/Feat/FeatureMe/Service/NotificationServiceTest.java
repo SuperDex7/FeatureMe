@@ -163,14 +163,14 @@ class NotificationServiceTest {
         PushService push = mock(PushService.class);
         service.setPush(push);
         service.notify("alice", "p1", "bob", "Liked Your Post!", NotificationsDTO.NotiType.POST, PushService.Kind.LIKES);
-        verify(push).send("alice", PushService.Kind.LIKES, "bob", "Liked Your Post!", "/post/p1");
+        verify(push).send("alice", PushService.Kind.LIKES, "bob", "p1", "bob", "Liked Your Post!", "/post/p1");
 
         service.notify("alice", null, "bob", "Started Following You!", NotificationsDTO.NotiType.PROFILE, PushService.Kind.FOLLOWS);
-        verify(push).send("alice", PushService.Kind.FOLLOWS, "bob", "Started Following You!", "/profile/bob");
+        verify(push).send("alice", PushService.Kind.FOLLOWS, "bob", null, "bob", "Started Following You!", "/profile/bob");
 
         service.notify("alice", "p2", "System", "Your post is now published!", NotificationsDTO.NotiType.POST,
             PushService.Kind.FEATURES, "/activity?tab=requests");
-        verify(push).send("alice", PushService.Kind.FEATURES, "FeatureMe", "Your post is now published!", "/activity?tab=requests");
+        verify(push).send("alice", PushService.Kind.FEATURES, null, "p2", "FeatureMe", "Your post is now published!", "/activity?tab=requests");
     }
 
     @Test
@@ -182,6 +182,16 @@ class NotificationServiceTest {
         service.notify("alice", "p1", "alice", "Liked Your Post!", NotificationsDTO.NotiType.POST, PushService.Kind.LIKES);
         when(mongoTemplate.exists(any(Query.class), eq("blocks"))).thenReturn(true);
         service.notify("alice", "p1", "troll", "Liked Your Post!", NotificationsDTO.NotiType.POST, PushService.Kind.LIKES);
-        verify(push, never()).send(anyString(), any(), any(), any(), any());
+        verify(push, never()).send(anyString(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("the same download, like or follow again within a day isn't added twice; comments always are")
+    void repeats() {
+        when(mongoTemplate.exists(any(Query.class), eq(Notification.class))).thenReturn(true);
+        service.notify("alice", "p1", "bob", "Downloaded Your Post 'beat'", NotificationsDTO.NotiType.POST, PushService.Kind.DOWNLOADS);
+        verify(repository, never()).save(any());
+        service.notify("alice", "p1", "bob", "Commented on Your Post!", NotificationsDTO.NotiType.POST, PushService.Kind.COMMENTS);
+        verify(repository).save(any());
     }
 }

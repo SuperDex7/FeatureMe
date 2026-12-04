@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -15,8 +16,10 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Flow;
@@ -26,9 +29,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.data.mongodb.core.FindAndModifyOptions;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.data.mongodb.core.query.Update;
+import org.springframework.data.mongodb.core.query.UpdateDefinition;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -117,7 +122,7 @@ class PushServiceTest {
             .thenReturn(List.of(new Document("_id", TOKEN_A), new Document("_id", TOKEN_B)));
         expoAnswers("{\"data\":[{\"status\":\"ok\"},{\"status\":\"ok\"}]}");
 
-        push.deliver(List.of("alice"), PushService.Kind.LIKES, "bob", "Liked Your Post!", "/post/p1", null);
+        push.deliver(List.of("alice"), PushService.Kind.LIKES, "bob", "p1", "bob", "Liked Your Post!", "/post/p1", null);
 
         JsonNode messages = sent();
         assertThat(messages).hasSize(2);
@@ -133,7 +138,7 @@ class PushServiceTest {
     void respectsSettings() throws Exception {
         when(mongo.find(any(Query.class), eq(Document.class), eq(PushService.SETTINGS)))
             .thenReturn(List.of(new Document("_id", "alice")));
-        push.deliver(List.of("alice"), PushService.Kind.LIKES, "bob", "Liked Your Post!", "/post/p1", null);
+        push.deliver(List.of("alice"), PushService.Kind.LIKES, "bob", "p1", "bob", "Liked Your Post!", "/post/p1", null);
         verify(http, never()).send(any(), any());
     }
 
@@ -151,7 +156,7 @@ class PushServiceTest {
     @DisplayName("switched off entirely (tests, local setups): nothing is queued")
     void disabled() throws Exception {
         PushService off = new PushService(mongo, false, "", http);
-        off.send("alice", PushService.Kind.LIKES, "bob", "Liked Your Post!", "/post/p1");
+        off.send("alice", PushService.Kind.LIKES, "bob", "p1", "bob", "Liked Your Post!", "/post/p1");
         off.sendChatMessage("c1", "crew", List.of("alice", "bob"), "bob", "hi");
         Thread.sleep(100);
         verify(mongo, never()).find(any(Query.class), eq(Document.class), any(String.class));
@@ -166,5 +171,75 @@ class PushServiceTest {
         assertThat(PushService.chatPreview("yo", false)).isEqualTo("yo");
         assertThat(PushService.shorten("a".repeat(500))).hasSize(180).endsWith("…");
         assertThat(PushService.shorten("two\n\nlines")).isEqualTo("two lines");
+    }
+
+    /** push_limits as an in-memory count, like MongoDB's $inc upsert */
+    private void countForReal() {
+        Map<Object, Integer> counts = new HashMap<>();
+        doAnswer(call -> {
+            Object id = call.getArgument(0, Query.class).getQueryObject().get("_id");
+            int n = counts.merge(id, 1, Integer::sum);
+            return new Document("_id", id).append("n", n);
+        }).when(mongo).findAndModify(any(Query.class), any(UpdateDefinition.class), any(FindAndModifyOptions.class),
+            eq(Document.class), eq(PushService.LIMITS));
+    }
+
+    @Test
+    @DisplayName("like, unlike, like again: one push a day; a new day pushes again")
+    void repeatLikes() {
+        countForReal();
+        Instant now = Instant.parse("2026-12-03T12:00:00Z");
+        List<String> alice = List.of("alice");
+        assertThat(push.notTooMany(alice, PushService.Kind.LIKES, "bob", "p1", now)).containsExactly("alice");
+        assertThat(push.notTooMany(alice, PushService.Kind.LIKES, "bob", "p1", now.plusSeconds(5))).isEmpty();
+        assertThat(push.notTooMany(alice, PushService.Kind.FOLLOWS, "bob", null, now)).containsExactly("alice");
+        assertThat(push.notTooMany(alice, PushService.Kind.FOLLOWS, "bob", null, now.plusSeconds(5))).isEmpty();
+        // A different post, or someone else, still goes through
+        assertThat(push.notTooMany(alice, PushService.Kind.LIKES, "bob", "p2", now)).containsExactly("alice");
+        assertThat(push.notTooMany(alice, PushService.Kind.LIKES, "carol", "p1", now)).containsExactly("alice");
+        assertThat(push.notTooMany(alice, PushService.Kind.LIKES, "bob", "p1", now.plus(Duration.ofDays(1)))).containsExactly("alice");
+    }
+
+    @Test
+    @DisplayName("one person can't flood someone: 20 an hour from them, and comments on one post every 10 minutes")
+    void fromOnePerson() {
+        countForReal();
+        Instant now = Instant.parse("2026-12-03T12:00:00Z");
+        List<String> alice = List.of("alice");
+        int pushed = 0;
+        for (int i = 0; i < 30; i++) {
+            pushed += push.notTooMany(alice, PushService.Kind.LIKES, "bob", "p" + i, now).size();
+        }
+        assertThat(pushed).isEqualTo(PushService.FROM_ONE_PERSON_PER_HOUR);
+        assertThat(push.notTooMany(alice, PushService.Kind.LIKES, "carol", "p1", now)).containsExactly("alice");
+
+        assertThat(push.notTooMany(alice, PushService.Kind.COMMENTS, "dan", "p1", now)).containsExactly("alice");
+        assertThat(push.notTooMany(alice, PushService.Kind.COMMENTS, "dan", "p1", now.plusSeconds(60))).isEmpty();
+        assertThat(push.notTooMany(alice, PushService.Kind.COMMENTS, "dan", "p1", now.plus(Duration.ofMinutes(10)))).containsExactly("alice");
+    }
+
+    @Test
+    @DisplayName("a busy chat is quiet after 10 pushes a minute; sales always go through")
+    void chatsAndSales() {
+        countForReal();
+        Instant now = Instant.parse("2026-12-03T12:00:00Z");
+        List<String> alice = List.of("alice");
+        int pushed = 0;
+        for (int i = 0; i < 25; i++) pushed += push.notTooMany(alice, PushService.Kind.MESSAGES, "bob", "c1", now).size();
+        assertThat(pushed).isEqualTo(PushService.CHAT_PER_MINUTE);
+        assertThat(push.notTooMany(alice, PushService.Kind.MESSAGES, "bob", "c2", now)).containsExactly("alice");
+        assertThat(push.notTooMany(alice, PushService.Kind.MESSAGES, "bob", "c1", now.plusSeconds(60))).containsExactly("alice");
+
+        for (int i = 0; i < 100; i++) {
+            assertThat(push.notTooMany(alice, PushService.Kind.SALES, "bob", "p1", now)).containsExactly("alice");
+        }
+    }
+
+    @Test
+    @DisplayName("if the counts can't be read, the push still goes out")
+    void failsOpen() {
+        when(mongo.findAndModify(any(Query.class), any(UpdateDefinition.class), any(FindAndModifyOptions.class),
+            eq(Document.class), eq(PushService.LIMITS))).thenThrow(new RuntimeException("down"));
+        assertThat(push.notTooMany(List.of("alice"), PushService.Kind.LIKES, "bob", "p1", Instant.now())).containsExactly("alice");
     }
 }

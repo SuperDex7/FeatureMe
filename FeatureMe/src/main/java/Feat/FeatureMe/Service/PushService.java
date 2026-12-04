@@ -21,6 +21,7 @@ import org.bson.Document;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Sort;
+import org.springframework.data.mongodb.core.FindAndModifyOptions;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
@@ -43,6 +44,11 @@ import jakarta.annotation.PreDestroy;
  * do. Pushes are sent in the background so nothing waits on Expo, and a
  * token Expo says is no longer valid (app deleted, notifications turned off
  * for good) is removed.
+ *
+ * So nobody can flood someone's phone, pushes are limited (counted in
+ * push_limits, which MongoDB empties as the counts expire); see
+ * {@link #notTooMany}. Only the push is held back: the notification still
+ * shows in Activity.
  */
 @Service
 public class PushService {
@@ -63,6 +69,7 @@ public class PushService {
 
     static final String TOKENS = "push_tokens";
     static final String SETTINGS = "push_settings";
+    static final String LIMITS = "push_limits";
     /** Most devices kept per account; older ones are dropped */
     static final int MAX_DEVICES = 10;
     private static final int BATCH = 100; // Expo's limit per request
@@ -188,23 +195,85 @@ public class PushService {
     /**
      * Sends a push to these people's phones, in the background.
      *
-     * @param url  the app screen it opens, e.g. /post/123 or /chat/abc
-     * @param data anything else the app needs (e.g. chatId), may be null
+     * @param actor who caused it (null for FeatureMe itself), for the limits
+     * @param ref   what it's about (post id, chat id), for the limits
+     * @param url   the app screen it opens, e.g. /post/123 or /chat/abc
+     * @param data  anything else the app needs (e.g. chatId), may be null
      */
-    public void send(Collection<String> userNames, Kind kind, String title, String body, String url,
-            Map<String, String> data) {
+    public void send(Collection<String> userNames, Kind kind, String actor, String ref, String title, String body,
+            String url, Map<String, String> data) {
         if (!enabled || userNames == null || userNames.isEmpty() || kind == null) return;
         List<String> recipients = userNames.stream().filter(n -> n != null && !n.isBlank()).distinct().toList();
         if (recipients.isEmpty()) return;
         try {
-            executor.execute(() -> deliver(recipients, kind, title, body, url, data));
+            executor.execute(() -> deliver(recipients, kind, actor, ref, title, body, url, data));
         } catch (RuntimeException e) {
             System.err.println("Push not queued: " + e.getMessage());
         }
     }
 
-    public void send(String userName, Kind kind, String title, String body, String url) {
-        send(userName == null ? List.of() : List.of(userName), kind, title, body, url, null);
+    public void send(String userName, Kind kind, String actor, String ref, String title, String body, String url) {
+        send(userName == null ? List.of() : List.of(userName), kind, actor, ref, title, body, url, null);
+    }
+
+    // ------------------------------------------------------------------
+    // Limits
+    // ------------------------------------------------------------------
+
+    /** The same thing again (like, unlike, like; follow, unfollow, follow; downloading twice): one push a day */
+    static final Duration REPEAT_WINDOW = Duration.ofHours(24);
+    /** Comments by one person on one post: one push per 10 minutes */
+    static final Duration COMMENT_WINDOW = Duration.ofMinutes(10);
+    /** One chat: up to 10 pushes a minute, then quiet until the next minute */
+    static final int CHAT_PER_MINUTE = 10;
+    /** From one person, in all (likes on many posts, follow requests, ...): 20 an hour */
+    static final int FROM_ONE_PERSON_PER_HOUR = 20;
+    /** Everything except messages and sales: 60 an hour */
+    static final int TOTAL_PER_HOUR = 60;
+
+    /**
+     * Of these people, who can be pushed this without it being too many.
+     * Sales always go through (they're money, and nobody can fake them);
+     * messages are only limited per chat, since a real conversation can be
+     * long.
+     */
+    List<String> notTooMany(List<String> recipients, Kind kind, String actor, String ref, Instant now) {
+        if (kind == Kind.SALES) return recipients;
+        boolean fromPerson = actor != null && !actor.isBlank() && !"System".equals(actor) && !"FeatureMe".equals(actor);
+        String about = ref == null ? "" : ref;
+        return recipients.stream().filter(to -> switch (kind) {
+            case MESSAGES -> under("chat|" + to + "|" + about, CHAT_PER_MINUTE, Duration.ofMinutes(1), now);
+            default -> {
+                boolean repeatOk = !fromPerson || switch (kind) {
+                    case LIKES, FOLLOWS, DOWNLOADS ->
+                        under("same|" + to + "|" + kind.key() + "|" + actor + "|" + about, 1, REPEAT_WINDOW, now);
+                    case COMMENTS -> under("same|" + to + "|comments|" + actor + "|" + about, 1, COMMENT_WINDOW, now);
+                    default -> true;
+                };
+                yield repeatOk
+                    && (!fromPerson || under("from|" + to + "|" + actor, FROM_ONE_PERSON_PER_HOUR, Duration.ofHours(1), now))
+                    && under("all|" + to, TOTAL_PER_HOUR, Duration.ofHours(1), now);
+            }
+        }).toList();
+    }
+
+    /**
+     * Counts one more under this key in the current window (fixed windows:
+     * the hour, the day, ...) and says whether it's still within max. If the
+     * count can't be read the push goes out: better one too many than none.
+     */
+    boolean under(String key, int max, Duration window, Instant now) {
+        try {
+            long bucket = now.toEpochMilli() / window.toMillis();
+            Document count = mongo.findAndModify(
+                new Query(Criteria.where("_id").is(key + "|" + bucket)),
+                new Update().inc("n", 1).setOnInsert("expireAt", java.util.Date.from(now.plus(window.multipliedBy(2)))),
+                FindAndModifyOptions.options().upsert(true).returnNew(true),
+                Document.class, LIMITS);
+            return count == null || !(count.get("n") instanceof Number n) || n.intValue() <= max;
+        } catch (Exception e) {
+            return true;
+        }
     }
 
     /**
@@ -225,7 +294,7 @@ public class PushService {
                 List<String> blockedSender = mongo.find(new Query(Criteria.where("blocker").in(others).and("blocked").is(sender)),
                     Document.class, "blocks").stream().map(d -> String.valueOf(d.get("blocker"))).toList();
                 List<String> recipients = others.stream().filter(o -> !blockedSender.contains(o)).toList();
-                if (!recipients.isEmpty()) deliver(recipients, Kind.MESSAGES, title, body, url, Map.of("chatId", chatId));
+                if (!recipients.isEmpty()) deliver(recipients, Kind.MESSAGES, sender, chatId, title, body, url, Map.of("chatId", chatId));
             });
         } catch (RuntimeException e) {
             System.err.println("Push not queued: " + e.getMessage());
@@ -244,9 +313,12 @@ public class PushService {
         return "Sent a file";
     }
 
-    void deliver(List<String> recipients, Kind kind, String title, String body, String url, Map<String, String> data) {
+    void deliver(List<String> recipients, Kind kind, String actor, String ref, String title, String body, String url,
+            Map<String, String> data) {
         try {
             Set<String> wanting = wanting(recipients, kind);
+            if (wanting.isEmpty()) return;
+            wanting = new HashSet<>(notTooMany(new ArrayList<>(wanting), kind, actor, ref, Instant.now()));
             if (wanting.isEmpty()) return;
             Query query = new Query(Criteria.where("userName").in(wanting));
             List<String> tokens = mongo.find(query, Document.class, TOKENS).stream()

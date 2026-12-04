@@ -528,6 +528,13 @@ public class MongoIndexConfig implements CommandLineRunner {
         } catch (Exception e) {
             System.err.println("Error creating push_tokens indexes: " + e.getMessage());
         }
+        // Push limit counts (PushService.notTooMany) are only needed until their window has passed
+        try {
+            mongoTemplate.indexOps("push_limits").ensureIndex(
+                new Index().on("expireAt", org.springframework.data.domain.Sort.Direction.ASC).expire(0).named("push_limits_ttl"));
+        } catch (Exception e) {
+            System.err.println("Error creating push_limits indexes: " + e.getMessage());
+        }
     }
 
     /**
