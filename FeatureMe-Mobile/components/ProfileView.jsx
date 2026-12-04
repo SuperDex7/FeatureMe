@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Linking, Pressable, RefreshControl, Share, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import * as DocumentPicker from 'expo-document-picker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Artwork, Avatar, Button, Card, EmptyState, Field, Icon, IconButton, Loading, Notice, Segmented, realImage } from './ui/kit';
@@ -164,6 +165,7 @@ function goBack() {
 function ProfileHeader({ user, isMe, me, rel, followers, following, youBlocked, topInset, onFollowChange, onBlockChange }) {
   const [opening, setOpening] = useState(false);
   const name = user.userName;
+  const plus = user.role === 'USERPLUS';
   const profileUrl = `${WEBSITE_URL}/profile/${encodeURIComponent(name)}`;
 
   const message = async () => {
@@ -204,11 +206,21 @@ function ProfileHeader({ user, isMe, me, rel, followers, following, youBlocked, 
           </View>
         ) : null}
       </View>
-      <View style={{ paddingHorizontal: space[4] }}>
+      <View style={[{ paddingHorizontal: space[4] }, plus && styles.plusHero]}>
+        {/* Plus members get the website's purple-to-blue wash behind their header */}
+        {plus ? (
+          <LinearGradient
+            colors={['rgba(151,77,158,0.22)', 'rgba(84,145,205,0.16)']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={StyleSheet.absoluteFill}
+            pointerEvents="none"
+          />
+        ) : null}
         <Avatar uri={user.profilePic} name={name} size={88} style={styles.avatar} />
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 }}>
-          <Text style={type.title} accessibilityRole="header" numberOfLines={1}>{name}</Text>
-          {user.role === 'USERPLUS' ? <PlusMark /> : null}
+          <Text style={[type.title, { flexShrink: 1 }]} accessibilityRole="header" numberOfLines={1}>{name}</Text>
+          {plus ? <PlusMark size={26} /> : null}
         </View>
         {user.location ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 }}>
@@ -389,6 +401,7 @@ const styles = StyleSheet.create({
   stat: { flex: 1, alignItems: 'center', gap: 2, minHeight: 44, justifyContent: 'center' },
   statValue: { color: colors.text, fontSize: 18, fontWeight: '700', fontFamily: fonts.w700 },
   actions: { flexDirection: 'row', gap: 8, marginTop: space[4] },
+  plusHero: { paddingBottom: space[4], borderBottomWidth: 1, borderBottomColor: 'rgba(143,126,245,0.28)' },
   demo: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 10, backgroundColor: colors.surface, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border },
   demoPlay: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.text, alignItems: 'center', justifyContent: 'center' },
   link: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: space[4] },

@@ -1,17 +1,23 @@
 import React, { useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
+import { Image } from 'expo-image';
 import { Avatar, Button } from './ui/kit';
-import { colors, type, fonts } from '../theme';
+import { type } from '../theme';
 import { toggleFollow } from '../services/content';
 import { refreshMe, useSession } from '../services/session';
 import { errorMessage } from '../services/api';
 
-export function PlusMark() {
+/** The FeatureMe logo next to a Plus member's name, like on the website */
+export function PlusMark({ size = 18, style }) {
   return (
-    <View style={styles.plus} accessibilityLabel="Plus member">
-      <Text style={styles.plusText}>PLUS</Text>
-    </View>
+    <Image
+      source={require('../assets/images/PNGs/Logo-Gradient.png')}
+      style={[{ width: size, height: size }, style]}
+      contentFit="contain"
+      accessible
+      accessibilityLabel="FeatureMe Plus"
+    />
   );
 }
 
@@ -69,6 +75,4 @@ export function FollowButton({ userName, following, onChange, size = 'sm', style
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60, paddingVertical: 6 },
-  plus: { paddingHorizontal: 5, paddingVertical: 1, borderRadius: 4, backgroundColor: colors.premiumSoft },
-  plusText: { color: colors.premium, fontSize: 9, fontWeight: '800', letterSpacing: 0.6, fontFamily: fonts.w800 },
 });

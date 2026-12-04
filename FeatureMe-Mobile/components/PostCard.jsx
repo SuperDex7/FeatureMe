@@ -10,6 +10,7 @@ import { WEBSITE_URL, errorMessage } from '../services/api';
 import { getBuyMode } from '../services/buying';
 import { confirmBlock, showActions, showReport } from './Sheets';
 import { count, timeAgo } from '../utils/format';
+import { PlusMark } from './People';
 
 export function useBuyMode() {
   const [mode, setMode] = useState({ inApp: false, webLink: false });
@@ -138,7 +139,10 @@ export default function PostCard({ post, onRemoved }) {
         >
           <Avatar uri={author.profilePic} name={author.userName} size={36} />
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={type.smallStrong} numberOfLines={1}>{author.userName}</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+              <Text style={[type.smallStrong, { flexShrink: 1 }]} numberOfLines={1}>{author.userName}</Text>
+              {author.role === 'USERPLUS' ? <PlusMark size={15} /> : null}
+            </View>
             <Text style={type.tiny} numberOfLines={1}>{[timeAgo(post.time), genres.join(' · ')].filter(Boolean).join(' · ')}</Text>
           </View>
         </Pressable>
