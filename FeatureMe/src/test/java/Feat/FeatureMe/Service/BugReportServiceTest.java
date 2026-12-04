@@ -142,7 +142,7 @@ class BugReportServiceTest {
         byte[] huge = new byte[BugReportService.MAX_SCREENSHOT_BYTES + 1];
         System.arraycopy(PNG, 0, huge, 0, PNG.length);
         assertThatThrownBy(() -> service.submit(bug("The play button does nothing"), huge, jane(), "ip", now))
-            .extracting(e -> ((SaleException) e).status()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
+            .extracting(e -> ((SaleException) e).status()).isEqualTo(HttpStatus.CONTENT_TOO_LARGE);
         byte[] html = "<html><script>alert(1)</script>".getBytes();
         assertThatThrownBy(() -> service.submit(bug("The play button does nothing"), html, jane(), "ip", now))
             .extracting(e -> ((SaleException) e).status()).isEqualTo(HttpStatus.BAD_REQUEST);

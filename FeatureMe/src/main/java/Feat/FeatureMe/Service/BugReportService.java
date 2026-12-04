@@ -74,7 +74,7 @@ public class BugReportService {
         if (screenshot != null && screenshot.length > 0) {
             if (reporter == null) throw new SaleException(HttpStatus.UNAUTHORIZED, "Log in to add a screenshot.");
             if (screenshot.length > MAX_SCREENSHOT_BYTES) {
-                throw new SaleException(HttpStatus.PAYLOAD_TOO_LARGE, "That screenshot is too big. Use one under 5 MB.");
+                throw new SaleException(HttpStatus.CONTENT_TOO_LARGE, "That screenshot is too big. Use one under 5 MB.");
             }
             extension = imageType(screenshot);
             if (extension == null) throw new SaleException(HttpStatus.BAD_REQUEST, "The screenshot has to be a JPEG, PNG, WebP or HEIC picture.");
