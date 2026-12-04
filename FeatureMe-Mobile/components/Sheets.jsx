@@ -1,7 +1,7 @@
 // Bottom sheets any screen can open: the "..." menu, the report form, and the block confirm.
 // <SheetHost /> is mounted once in the root layout.
 import React, { useState, useSyncExternalStore } from 'react';
-import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Avatar, Button, Field, Icon, Notice } from './ui/kit';
 import { colors, radius, space, type, fonts } from '../theme';
@@ -116,6 +116,9 @@ function ActionsSheet({ title, actions }) {
 
 function ReportSheet({ type: kind, targetId, subject }) {
   const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
+  // Up to just under the status bar, so the whole form fits on most phones without scrolling
+  const maxHeight = height - insets.top - 8;
   const reasons = REPORT_REASONS[kind] || [];
   const [reason, setReason] = useState(null);
   const [details, setDetails] = useState('');
@@ -140,7 +143,7 @@ function ReportSheet({ type: kind, targetId, subject }) {
   return (
     <Backdrop>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <View style={[styles.panel, { paddingBottom: Math.max(insets.bottom, space[4]) }]}>
+        <View style={[styles.panel, { maxHeight, paddingBottom: Math.max(insets.bottom, space[4]) }]}>
           <View style={styles.handle} />
           {state === 'sent' ? (
             <View style={{ gap: 12, paddingVertical: space[4] }}>
@@ -152,7 +155,8 @@ function ReportSheet({ type: kind, targetId, subject }) {
               <Button title="Done" onPress={close} size="lg" style={{ marginTop: 8 }} />
             </View>
           ) : (
-            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 12 }}>
+            <>
+            <ScrollView style={{ flexShrink: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 12, paddingBottom: 4 }}>
               <Text style={type.title} accessibilityRole="header">Report {subject}</Text>
               <Text style={type.small}>What's wrong? Reports are private: they won't know it was you.</Text>
               <View style={styles.reasons} accessibilityRole="radiogroup">
@@ -181,11 +185,13 @@ function ReportSheet({ type: kind, targetId, subject }) {
                 placeholder="Add details that help us understand"
               />
               {error ? <Notice tone="danger" icon="alert-circle">{error}</Notice> : null}
-              <View style={{ flexDirection: 'row', gap: 10, marginTop: 4 }}>
-                <Button title="Cancel" variant="secondary" onPress={close} style={{ flex: 1 }} disabled={state === 'sending'} />
-                <Button title="Send report" onPress={send} loading={state === 'sending'} style={{ flex: 1 }} />
-              </View>
             </ScrollView>
+            {/* Outside the scrolling part, so Send is always on screen (even with the keyboard up) */}
+            <View style={{ flexDirection: 'row', gap: 10, paddingTop: 12 }}>
+              <Button title="Cancel" variant="secondary" onPress={close} style={{ flex: 1 }} disabled={state === 'sending'} />
+              <Button title="Send report" onPress={send} loading={state === 'sending'} style={{ flex: 1 }} />
+            </View>
+            </>
           )}
         </View>
       </KeyboardAvoidingView>
@@ -209,7 +215,6 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     paddingHorizontal: space[4],
     paddingTop: 8,
-    maxHeight: '92%',
   },
   handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: colors.surface3, marginBottom: 12 },
   reasons: { backgroundColor: colors.surface, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border },
