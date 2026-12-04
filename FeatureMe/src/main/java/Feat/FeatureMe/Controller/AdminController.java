@@ -16,10 +16,12 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import Feat.FeatureMe.Entity.AdminAction;
+import Feat.FeatureMe.Entity.BugReport;
 import Feat.FeatureMe.Entity.ContentReport;
 import Feat.FeatureMe.Entity.User;
 import Feat.FeatureMe.Service.AdminAccess;
 import Feat.FeatureMe.Service.AdminService;
+import Feat.FeatureMe.Service.BugReportService;
 import Feat.FeatureMe.Service.ContentReportService;
 import Feat.FeatureMe.Service.ModerationService;
 import Feat.FeatureMe.Service.SaleException;
@@ -36,9 +38,11 @@ public class AdminController {
     private final ModerationService moderation;
     private final ContentReportService contentReports;
     private final UserService userService;
+    private final BugReportService bugReports;
 
     public AdminController(AdminAccess access, AdminService admin, ModerationService moderation,
-            ContentReportService contentReports, UserService userService) {
+            ContentReportService contentReports, UserService userService, BugReportService bugReports) {
+        this.bugReports = bugReports;
         this.contentReports = contentReports;
         this.access = access;
         this.admin = admin;
@@ -203,6 +207,24 @@ public class AdminController {
         User user = requireAdmin();
         if (body == null) throw new SaleException(HttpStatus.BAD_REQUEST, "Choose resolved or dismissed.");
         contentReports.close(id, body.outcome(), body.note(), user, Instant.now());
+        return Map.of("closed", true);
+    }
+
+    /** "Report a bug" reports: open ones oldest first, closed ones newest first */
+    @GetMapping("/bug-reports")
+    public Map<String, Object> bugReports(@RequestParam(defaultValue = "open") String status,
+            @RequestParam(defaultValue = "0") int page) {
+        requireAdmin();
+        List<BugReport> items = bugReports.list(!"closed".equals(status), Math.max(0, page), 20);
+        return Map.of("items", items, "openCount", bugReports.openCount(), "hasMore", items.size() == 20);
+    }
+
+    /** { outcome: FIXED | DISMISSED, note } */
+    @PostMapping("/bug-reports/{id}/close")
+    public Map<String, Boolean> closeBugReport(@PathVariable String id, @RequestBody CloseRequest body) {
+        User user = requireAdmin();
+        if (body == null) throw new SaleException(HttpStatus.BAD_REQUEST, "Choose fixed or dismissed.");
+        bugReports.close(id, body.outcome(), body.note(), user, Instant.now());
         return Map.of("closed", true);
     }
 }

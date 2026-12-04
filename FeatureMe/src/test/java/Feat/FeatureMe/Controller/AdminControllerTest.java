@@ -46,6 +46,7 @@ class AdminControllerTest {
     @MockitoBean private AdminService admin;
     @MockitoBean private Feat.FeatureMe.Service.ModerationService moderation;
     @MockitoBean private Feat.FeatureMe.Service.ContentReportService contentReports;
+    @MockitoBean private Feat.FeatureMe.Service.BugReportService bugReports;
     @MockitoBean private UserService userService;
     @MockitoBean private JwtService jwtService;
     @MockitoBean private CachedUserDetailsService cachedUserDetailsService;
@@ -74,6 +75,8 @@ class AdminControllerTest {
     void othersGetNotFound() throws Exception {
         mockMvc.perform(get("/api/admin/reports")).andExpect(status().isNotFound());
         mockMvc.perform(get("/api/admin/money")).andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/admin/bug-reports")).andExpect(status().isNotFound());
+        verify(bugReports, never()).list(any(Boolean.class), any(Integer.class), any(Integer.class));
         mockMvc.perform(post("/api/admin/reports/r1/close").contentType(MediaType.APPLICATION_JSON)
             .content("{\"outcome\":\"DISMISSED\"}")).andExpect(status().isNotFound());
         verify(admin, never()).reports(any(Boolean.class), any(Integer.class), any(Integer.class));

@@ -49,6 +49,8 @@ public class SecurityConfig /*extends WebSecurityConfigurationAdapter*/ {
                 // Payment provider callbacks (no user session; Stripe verifies its signature)
                 registry.requestMatchers(HttpMethod.POST, "/api/payment/webhook").permitAll();
                 registry.requestMatchers(HttpMethod.POST, "/api/payment/apple-webhook").permitAll();
+                // "Report a bug" works logged out too (BugReportService limits it)
+                registry.requestMatchers(HttpMethod.POST, "/api/bug-reports").permitAll();
 
                 // Public post pages (shared /post/:id links work while logged out)
                 registry.requestMatchers(HttpMethod.GET, "/api/posts/get/**").permitAll();
