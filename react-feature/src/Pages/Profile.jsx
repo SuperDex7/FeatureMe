@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import '../Styling/ProfilePage.css';
 import ShowFollow from '../Components/ShowFollow';
@@ -22,6 +22,7 @@ import ReportButton from '../Components/ReportButton';
 import AdminProfileTools from '../Components/admin/AdminProfileTools';
 import BlockButton from '../Components/BlockButton';
 import BlockedAccounts from '../Components/BlockedAccounts';
+import SignInMethods from '../Components/SignInMethods';
 import { useBlocked } from '../services/blocks';
 
 export default function Profile() {
@@ -76,6 +77,10 @@ export default function Profile() {
   });
   const [isChangingPassword, setIsChangingPassword] = useState(false);
   const [showPasswordFields, setShowPasswordFields] = useState(false);
+  // False for accounts made with Sign in with Apple that haven't set a password yet
+  const [hasPassword, setHasPassword] = useState(true);
+  const [methodsKey, setMethodsKey] = useState(0);
+  const onMethods = useCallback((m) => setHasPassword(m?.password !== false), []);
   
   // Edit Profile Tab state
   const [editProfileTab, setEditProfileTab] = useState('basic');
@@ -308,7 +313,7 @@ export default function Profile() {
     if (isChangingPassword) return;
     
     // Validation
-    if (!passwordForm.currentPassword || !passwordForm.newPassword || !passwordForm.confirmPassword) {
+    if ((hasPassword && !passwordForm.currentPassword) || !passwordForm.newPassword || !passwordForm.confirmPassword) {
       alert('All password fields are required');
       return;
     }
@@ -326,7 +331,7 @@ export default function Profile() {
     setIsChangingPassword(true);
     try {
       await changePassword({
-        currentPassword: passwordForm.currentPassword,
+        currentPassword: hasPassword ? passwordForm.currentPassword : undefined,
         newPassword: passwordForm.newPassword
       });
       
@@ -338,7 +343,8 @@ export default function Profile() {
       });
       setShowPasswordFields(false);
       
-      alert('Password changed successfully!');
+      alert(hasPassword ? 'Password changed successfully!' : 'Password set. You can now log in with it too.');
+      setMethodsKey((k) => k + 1);
     } catch (error) {
       console.error('Error changing password:', error);
       const errorMessage = error.response?.data?.error || 'Failed to change password. Please check your current password.';
@@ -788,15 +794,15 @@ export default function Profile() {
                 browser would submit the profile form instead of changing the password. */}
             <section className="fm-profile-edit__section">
               <div className="fm-profile-edit__section-head">
-                <h3>Change password</h3>
+                <h3>{hasPassword ? 'Change password' : 'Set a password'}</h3>
                 <button type="button" className="fm-btn fm-btn--secondary" onClick={() => setShowPasswordFields(!showPasswordFields)} aria-expanded={showPasswordFields}>
-                  {showPasswordFields ? 'Cancel' : 'Change'}
+                  {showPasswordFields ? 'Cancel' : hasPassword ? 'Change' : 'Set'}
                 </button>
               </div>
               {showPasswordFields && (
                 <form onSubmit={handleChangePassword} className="fm-profile-edit">
                   {[
-                    ['currentPassword', 'Current password', 'current-password'],
+                    ...(hasPassword ? [['currentPassword', 'Current password', 'current-password']] : []),
                     ['newPassword', 'New password', 'new-password'],
                     ['confirmPassword', 'Confirm new password', 'new-password'],
                   ].map(([key, label, autoComplete]) => (
@@ -815,12 +821,14 @@ export default function Profile() {
                   <span className="fm-field__hint">At least 6 characters.</span>
                   <div className="fm-profile-edit__actions">
                     <button type="submit" className="fm-btn fm-btn--primary" disabled={isChangingPassword}>
-                      {isChangingPassword ? 'Changing...' : 'Change password'}
+                      {isChangingPassword ? 'Saving...' : hasPassword ? 'Change password' : 'Set password'}
                     </button>
                   </div>
                 </form>
               )}
             </section>
+
+            <SignInMethods onLoaded={onMethods} refreshKey={methodsKey} />
 
             <BlockedAccounts />
 

@@ -461,3 +461,19 @@ button.fm-auth__link:disabled {
     grid-template-columns: 1fr;
   }
 }
+
+/* Sign in with Apple (Apple's white button style) */
+.fm-apple { display: flex; flex-direction: column; gap: 16px; margin-bottom: 4px; }
+.fm-apple__button {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  width: 100%; min-height: 46px; padding: 0 16px;
+  border: 1px solid #fff; border-radius: 10px;
+  background: #fff; color: #000;
+  font: 600 16px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  cursor: pointer;
+}
+.fm-apple__button:hover { background: #f2f2f2; }
+.fm-apple__button:disabled { opacity: 0.7; cursor: default; }
+.fm-apple__button:focus-visible { outline: 2px solid var(--fm-accent, #8f7ef5); outline-offset: 2px; }
+.fm-apple__or { display: flex; align-items: center; gap: 12px; color: var(--fm-text-muted, #9a9aa5); font-size: 13px; }
+.fm-apple__or::before, .fm-apple__or::after { content: ""; flex: 1; height: 1px; background: var(--fm-border, rgba(255,255,255,0.12)); }

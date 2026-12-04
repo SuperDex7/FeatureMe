@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import axios from "axios";
 import AuthLayout, { AuthAlert, PasswordField } from "../Components/AuthLayout";
 import { baseURL } from "../config/api";
+import AppleSignInButton from "../Components/AppleSignInButton";
 
 function loginErrorMessage(error) {
   if (!error.response) return "Couldn't reach FeatureMe. Check your connection and try again.";
@@ -51,6 +52,8 @@ function LoginPage() {
     >
       {notice && !error && <AuthAlert tone="success">{notice}</AuthAlert>}
       {error && <AuthAlert>{error}</AuthAlert>}
+
+      <AppleSignInButton onError={setError} after={from} />
 
       <form className="fm-auth__form" onSubmit={handleSubmit}>
         <div className="fm-field">

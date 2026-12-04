@@ -13,6 +13,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {createBrowserRouter, RouterProvider} from 'react-router-dom'
 import SignupPage from './Pages/SignupPage.jsx'
 import LoginPage from './Pages/LoginPage.jsx'
+import AppleUsernamePage from './Pages/AppleUsernamePage.jsx'
 import ForgotPasswordPage from './Pages/ForgotPasswordPage.jsx'
 import ProtectedRoute from './Components/ProtectedRoute.jsx'
 import SessionExpiredDialog from './Components/SessionExpiredDialog.jsx'
@@ -43,6 +44,7 @@ const router = createBrowserRouter([
       {path: "/profile/:username", element: <ProtectedRoute><Profile/></ProtectedRoute>},
       {path: 'signup', element: <SignupPage />},
       {path: 'login', element: <LoginPage />},
+      {path: 'apple-username', element: <AppleUsernamePage />},
       {path: 'forgot-password', element: <ForgotPasswordPage />},
       {path: 'terms', element: <TermsPage />},
       {path: 'privacy-policy', element: <PrivacyPage />},
