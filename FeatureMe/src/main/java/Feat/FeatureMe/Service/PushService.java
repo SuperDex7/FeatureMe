@@ -18,6 +18,7 @@ import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
 import org.bson.Document;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.mongodb.core.MongoTemplate;
@@ -80,6 +81,7 @@ public class PushService {
         return t;
     });
 
+    @Autowired
     public PushService(MongoTemplate mongo,
             @Value("${push.enabled:true}") boolean enabled,
             @Value("${push.expo-access-token:}") String accessToken) {
