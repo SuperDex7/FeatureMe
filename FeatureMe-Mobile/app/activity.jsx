@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Screen } from '../components/Chrome';
+import PushPrompt from '../components/PushPrompt';
 import { Artwork, Avatar, Button, Card, EmptyState, Icon, IconButton, Loading, ScreenHeader, Segmented } from '../components/ui/kit';
 import { FeatLine, PlayButton } from '../components/PostCard';
 import { colors, space, type } from '../theme';
@@ -38,6 +39,7 @@ export default function Activity() {
         onChange={setTab}
         style={{ margin: space[4], marginBottom: space[2] }}
       />
+      <PushPrompt style={{ marginHorizontal: space[4], marginBottom: space[2] }} />
       {tab === 'requests' ? <Requests /> : <Notifications />}
     </Screen>
   );

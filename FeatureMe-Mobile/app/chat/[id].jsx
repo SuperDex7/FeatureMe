@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Linking, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Image } from 'expo-image';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
@@ -16,6 +16,7 @@ import {
 } from '../../services/chats';
 import { isConnected, onConnectionChange } from '../../services/live';
 import { timedOutUntil, useBlocked, useSession } from '../../services/session';
+import { setOpenChat } from '../../services/push';
 import { clock, dayLabel, fileSize } from '../../utils/format';
 import useProfilePics from '../../utils/useProfilePics';
 
@@ -49,6 +50,12 @@ export default function Chat() {
     merge(page);
     if (page.length < PAGE) setNoMore(true);
   }), [chatId, merge]);
+
+  // While this chat is on screen, its new messages don't also pop up as banners
+  useFocusEffect(useCallback(() => {
+    setOpenChat(chatId);
+    return () => setOpenChat(null);
+  }, [chatId]));
 
   useEffect(() => {
     let alive = true;

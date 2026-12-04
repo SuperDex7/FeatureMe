@@ -78,6 +78,10 @@ export default function Settings() {
           <Row icon="zap" label="FeatureMe Plus" detail={me.role === 'USERPLUS' ? 'Active' : null} onPress={() => router.push('/subscription')} last />
         </Section>
 
+        <Section title="Notifications">
+          <Row icon="bell" label="Push notifications" onPress={() => router.push('/notification-settings')} last />
+        </Section>
+
         <Section title="Privacy and safety">
           <Row icon="slash" label="Blocked accounts" detail={blocked.size ? String(blocked.size) : null} onPress={() => router.push('/blocked')} last />
         </Section>

@@ -95,7 +95,17 @@ export async function logIn(username, password) {
   }
 }
 
+// Run just before logging out, while the login still works (e.g. to stop this phone's pushes)
+const logoutHooks = new Set();
+export function beforeLogOut(hook) {
+  logoutHooks.add(hook);
+  return () => logoutHooks.delete(hook);
+}
+
 export async function logOut() {
+  // Never let a slow hook keep someone from logging out
+  const hooks = Promise.all([...logoutHooks].map((hook) => Promise.resolve().then(hook).catch(() => {})));
+  await Promise.race([hooks, new Promise((resolve) => setTimeout(resolve, 4000))]);
   try {
     await api.post('/user/auth/logout');
   } catch {

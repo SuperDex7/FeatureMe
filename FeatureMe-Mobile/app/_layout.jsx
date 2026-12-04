@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { Platform, View } from 'react-native';
-import { Stack, ThemeProvider } from 'expo-router';
+import { router, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useFonts } from 'expo-font';
 import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, Inter_800ExtraBold } from '@expo-google-fonts/inter';
@@ -14,8 +14,11 @@ import { colors, navTheme } from '../theme';
 import { restoreSession, useSession } from '../services/session';
 import { finishPendingPurchases } from '../services/buying';
 import '../services/notifications'; // starts live updates when someone logs in
+import { screenForPush, useLastPushTapped } from '../services/push';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
+
+const openedPushes = new Set();
 
 export default function RootLayout() {
   const { status } = useSession();
@@ -38,6 +41,18 @@ export default function RootLayout() {
   useEffect(() => {
     if (status === 'in' && Platform.OS === 'ios') finishPendingPurchases().catch(() => {});
   }, [status]);
+
+  // A tapped push opens what it's about, once the app is ready and they're logged in
+  const tapped = useLastPushTapped();
+  useEffect(() => {
+    const id = tapped?.notification?.request?.identifier;
+    if (!ready || status !== 'in' || !id || openedPushes.has(id)) return undefined;
+    openedPushes.add(id);
+    const screen = screenForPush(tapped);
+    if (!screen) return undefined;
+    const timer = setTimeout(() => router.push(screen), 50); // after the navigator is mounted
+    return () => clearTimeout(timer);
+  }, [tapped, ready, status]);
 
   // While a saved login is checked the splash screen stays up. The navigator waits too,
   // so a link that opened the app (featureme.co/post/...) lands on the right screen.
@@ -65,6 +80,7 @@ export default function RootLayout() {
                 <Stack.Screen name="edit-profile" options={modal} />
                 <Stack.Screen name="settings" />
                 <Stack.Screen name="blocked" />
+                <Stack.Screen name="notification-settings" />
                 <Stack.Screen name="liked" />
                 <Stack.Screen name="subscription" />
               </Stack.Protected>

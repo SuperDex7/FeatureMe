@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Avatar, Button, EmptyState, IconButton, Loading, realImage } from '../../components/ui/kit';
 import { TimeoutNotice } from '../../components/Chrome';
+import PushPrompt from '../../components/PushPrompt';
 import { colors, space, type } from '../../theme';
 import { chatIdOf, chatTitle, getChats, previewText, rememberChats } from '../../services/chats';
 import { useBlocked, useSession } from '../../services/session';
@@ -63,6 +64,7 @@ export default function Messages() {
         <IconButton icon="edit" label="New message" onPress={() => router.push('/new-chat')} />
       </View>
       <TimeoutNotice style={{ marginHorizontal: space[4], marginBottom: 8 }} />
+      <PushPrompt text="Know when someone messages you, even when the app is closed." style={{ marginHorizontal: space[4], marginBottom: 8 }} />
       <FlatList
         data={list.items}
         keyExtractor={(c) => chatIdOf(c)}
