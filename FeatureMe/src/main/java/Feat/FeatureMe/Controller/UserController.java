@@ -655,10 +655,12 @@ public class UserController {
             String currentPassword = request.get("currentPassword");
             String newPassword = request.get("newPassword");
             
-            if (currentPassword == null || newPassword == null || 
-                currentPassword.trim().isEmpty() || newPassword.trim().isEmpty()) {
+            // Accounts made with Sign in with Apple set their first password without a current one
+            boolean needsCurrent = !currentUser.isNoPassword();
+            if (newPassword == null || newPassword.trim().isEmpty()
+                    || (needsCurrent && (currentPassword == null || currentPassword.trim().isEmpty()))) {
                 return ResponseEntity.badRequest()
-                    .body(Map.of("error", "Current password and new password are required"));
+                    .body(Map.of("error", needsCurrent ? "Current password and new password are required" : "Enter a new password"));
             }
             
             // Validate new password strength (basic validation)
@@ -670,7 +672,7 @@ public class UserController {
             boolean success = userService.changePassword(currentUser.getId(), currentPassword, newPassword);
             
             if (success) {
-                return ResponseEntity.ok(Map.of("message", "Password changed successfully"));
+                return ResponseEntity.ok(Map.of("message", needsCurrent ? "Password changed successfully" : "Password set"));
             } else {
                 return ResponseEntity.badRequest()
                     .body(Map.of("error", "Current password is incorrect"));

@@ -50,6 +50,13 @@ public class User implements UserDetails{
     private String appleSubscriptionStatus; // App Store: active, cancel_at_period_end, grace_period, billing_retry, expired, refunded, revoked
     private Long appleNotificationSignedAt; // signedDate of the newest App Store notification applied (older ones are ignored)
 
+    // Sign in with Apple (see AppleSignInService). appleId is Apple's permanent id for this person.
+    private String appleId;
+    private String appleRefreshToken; // only for revoking the link when the account is deleted
+    private String appleClientId; // which FeatureMe sign-in it came from: the app's bundle id or the website's Services ID
+    // Made with Sign in with Apple and no password chosen yet (the stored one is random)
+    private boolean noPassword;
+
     // Selling (Stripe Connect Express account that receives sale payouts)
     @Indexed
     private String stripeConnectAccountId;
@@ -406,4 +413,13 @@ public class User implements UserDetails{
     public void setBannedAt(Instant bannedAt) { this.bannedAt = bannedAt; }
     public String getRoleBeforeBan() { return roleBeforeBan; }
     public void setRoleBeforeBan(String roleBeforeBan) { this.roleBeforeBan = roleBeforeBan; }
+
+    public String getAppleId() { return appleId; }
+    public void setAppleId(String appleId) { this.appleId = appleId; }
+    public String getAppleRefreshToken() { return appleRefreshToken; }
+    public void setAppleRefreshToken(String appleRefreshToken) { this.appleRefreshToken = appleRefreshToken; }
+    public String getAppleClientId() { return appleClientId; }
+    public void setAppleClientId(String appleClientId) { this.appleClientId = appleClientId; }
+    public boolean isNoPassword() { return noPassword; }
+    public void setNoPassword(boolean noPassword) { this.noPassword = noPassword; }
 }

@@ -110,7 +110,7 @@ public class RateLimitingFilter extends OncePerRequestFilter {
     }
 
     private boolean isLoginEndpoint(String requestURI) {
-        return requestURI.contains("/auth/login") || requestURI.contains("/auth/signup");
+        return requestURI.contains("/auth/login") || requestURI.contains("/auth/signup") || requestURI.contains("/auth/apple");
     }
 
     private String getClientIdentifier(HttpServletRequest request) {

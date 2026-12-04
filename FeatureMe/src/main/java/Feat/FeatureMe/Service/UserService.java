@@ -114,14 +114,49 @@ public class UserService {
     public boolean changePassword(String userId, String currentPassword, String newPassword) {
         User user = userRepository.findById(userId).orElseThrow(() -> new IllegalArgumentException("User not found"));
         
-        // Verify current password
-        if (!passwordEncoder.matches(currentPassword, user.getPassword())) {
+        // Verify current password (accounts made with Sign in with Apple don't have one yet)
+        if (!user.isNoPassword() && (currentPassword == null || !passwordEncoder.matches(currentPassword, user.getPassword()))) {
             return false; // Current password is incorrect
         }
         
         // Update password with new encoded password
-        atomicUpdates.setUserFields(userId, java.util.Map.of("password", passwordEncoder.encode(newPassword)));
+        String hash = passwordEncoder.encode(newPassword);
+        atomicUpdates.setUserFields(userId, user.isNoPassword()
+            ? java.util.Map.of("password", hash, "noPassword", false)
+            : java.util.Map.of("password", hash));
         return true;
+    }
+
+    /** A password nobody knows, for accounts made with Sign in with Apple (they can set a real one later) */
+    public String unusablePassword() {
+        byte[] random = new byte[32];
+        new java.security.SecureRandom().nextBytes(random);
+        return passwordEncoder.encode(java.util.Base64.getEncoder().encodeToString(random));
+    }
+
+    /** Saves a new account whose password is already encoded (Sign in with Apple) */
+    public User createUserWithEncodedPassword(User user) {
+        if (userRepository.existsByUserName(user.getUserName())) {
+            throw new IllegalArgumentException("User already exists with this username");
+        }
+        if (userRepository.existsByEmail(user.getEmail())) {
+            throw new IllegalArgumentException("User already exists with this email");
+        }
+        return userRepository.insert(user);
+    }
+
+    public Optional<User> findByAppleId(String appleId) {
+        return appleId == null ? Optional.empty() : userRepository.findByAppleId(appleId);
+    }
+
+    /** Links Sign in with Apple to an account (refreshToken may be null: kept as it was) */
+    public void linkApple(String userId, String appleId, String refreshToken, String clientId) {
+        userRepository.linkApple(userId, appleId, clientId);
+        if (refreshToken != null) userRepository.setAppleRefreshToken(userId, refreshToken);
+    }
+
+    public void unlinkApple(String userId) {
+        userRepository.unlinkApple(userId);
     }
 
     /**
@@ -335,6 +370,13 @@ public class UserService {
         this.push = push;
     }
 
+    private AppleSignInService appleSignIn;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setAppleSignIn(AppleSignInService appleSignIn) {
+        this.appleSignIn = appleSignIn;
+    }
+
     public void deleteUser(String id) {
         User user = userRepository.findById(id)
             .orElseThrow(() -> new IllegalArgumentException("User not found"));
@@ -392,6 +434,10 @@ public class UserService {
         userRelationRepository.deleteByFollowerUserNameOrFollowingUserName(userName, userName);
         if (blocks != null) blocks.removeAllFor(userName);
         if (push != null) push.removeAllFor(userName);
+        // Apple requires telling it the account is gone when it used Sign in with Apple
+        if (appleSignIn != null && user.getAppleId() != null) {
+            appleSignIn.revoke(user.getAppleRefreshToken(), user.getAppleClientId());
+        }
         
         // 8. Remove user from all chat rooms they're part of
         if (user.getChats() != null && !user.getChats().isEmpty()) {
