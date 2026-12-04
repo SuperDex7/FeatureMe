@@ -132,7 +132,8 @@ export default function Settings() {
         <Section title="About">
           <Row icon="globe" label="Open featureme.co" onPress={() => openWebsite('/')} />
           <Row icon="file-text" label="Terms of Service" onPress={openTerms} />
-          <Row icon="shield" label="Privacy Policy" onPress={openPrivacy} last />
+          <Row icon="shield" label="Privacy Policy" onPress={openPrivacy} />
+          <Row icon="alert-triangle" label="Report a bug" onPress={() => router.push('/report-bug')} last />
         </Section>
 
         <Card padded={false}>
