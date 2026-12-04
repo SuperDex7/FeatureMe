@@ -15,6 +15,7 @@ import { restoreSession, useSession } from '../services/session';
 import { finishPendingPurchases } from '../services/buying';
 import '../services/notifications'; // starts live updates when someone logs in
 import { screenForPush, useLastPushTapped } from '../services/push';
+import InAppBanner from '../components/InAppBanner';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -95,6 +96,7 @@ export default function RootLayout() {
               <Stack.Screen name="+not-found" />
             </Stack>
             <SheetHost />
+            {loggedIn ? <InAppBanner /> : null}
           </AudioProvider>
         </ThemeProvider>
       </SafeAreaProvider>

@@ -15,19 +15,37 @@ import { beforeLogOut, getSession, onAuthChange } from './session';
 export const PUSH_SUPPORTED = Platform.OS !== 'web';
 const PROMPT_DISMISSED_KEY = 'push_prompt_dismissed';
 
-// The chat on screen right now: its messages aren't shown as banners
+// The chat on screen right now: its messages aren't shown at all
 let openChatId = null;
 export function setOpenChat(chatId) {
   openChatId = chatId || null;
 }
 
+// ---- While the app is open: FeatureMe's own dropdown, not iPhone's banner ----
+// iOS only asks the handler below while the app is open. Closed or in the
+// background, pushes show as normal notifications.
+
+const bannerListeners = new Set();
+/** Calls listener({ id, title, body, url }) for each push that arrives while the app is open */
+export function onInAppPush(listener) {
+  bannerListeners.add(listener);
+  return () => bannerListeners.delete(listener);
+}
+
 if (PUSH_SUPPORTED) {
   Notifications.setNotificationHandler({
-    handleNotification: async (notification) => {
-      const chatId = notification?.request?.content?.data?.chatId;
-      const show = !(chatId && chatId === openChatId);
-      return { shouldShowBanner: show, shouldShowList: show, shouldPlaySound: show, shouldSetBadge: false };
-    },
+    handleNotification: async () => ({
+      shouldShowBanner: false, shouldShowList: false, shouldPlaySound: false, shouldSetBadge: false,
+    }),
+  });
+  Notifications.addNotificationReceivedListener((notification) => {
+    const content = notification?.request?.content || {};
+    const data = content.data || {};
+    if (data.chatId && data.chatId === openChatId) return; // you're reading that chat already
+    if (!content.title && !content.body) return;
+    const url = typeof data.url === 'string' && SCREEN.test(data.url) ? data.url : null;
+    const banner = { id: notification.request.identifier, title: content.title || '', body: content.body || '', url };
+    bannerListeners.forEach((l) => l(banner));
   });
 }
 
