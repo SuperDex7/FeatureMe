@@ -16,7 +16,7 @@
         "applinks:www.featureme.co"
       ],
       "infoPlist": {
-        "NSPhotoLibraryUsageDescription": "FeatureMe uses your photo library so you can pick a profile picture or banner, or send a photo in a message.",
+        "NSPhotoLibraryUsageDescription": "FeatureMe uses your photo library so you can pick a profile picture or banner, send a photo in a message, or add a screenshot to a bug report.",
         "NSPhotoLibraryAddUsageDescription": "This app needs access to save images to your photo library.",
         "NSCameraUsageDescription": "This app needs access to your camera to take photos for your profile.",
         "NSMicrophoneUsageDescription": "This app needs access to your microphone for audio features.",
