@@ -1,7 +1,7 @@
 // Posts, people, follows, likes, comments, feature requests and reports.
 import { useSyncExternalStore } from 'react';
 import api from './api';
-import { currentUser } from './session';
+import { currentUser, useSession } from './session';
 
 const pageOf = (data) => ({
   items: data?.content || [],
@@ -49,22 +49,24 @@ export function trackDownload(id) {
 // ---- Likes -----------------------------------------------------------------
 // The feed only carries the 10 newest likes, so likes toggled in this session are remembered here.
 
-const likeOverrides = new Map(); // postId -> { liked, total }
+const likeOverrides = new Map(); // postId -> { liked, total } (always a new object when it changes)
 const likeListeners = new Set();
-let likeVersion = 0;
-const notifyLikes = () => {
-  likeVersion += 1;
-  likeListeners.forEach((l) => l());
+const notifyLikes = () => likeListeners.forEach((l) => l());
+const subscribeLikes = (l) => {
+  likeListeners.add(l);
+  return () => likeListeners.delete(l);
 };
 
 export function useLikeState(post) {
-  useSyncExternalStore(
-    (l) => { likeListeners.add(l); return () => likeListeners.delete(l); },
-    () => likeVersion,
-    () => likeVersion,
+  // The override comes through useSyncExternalStore itself, so React (and the React
+  // Compiler, which caches what it can) sees it change and redraws right away
+  const postId = post?.id;
+  const override = useSyncExternalStore(
+    subscribeLikes,
+    () => (postId ? likeOverrides.get(postId) : undefined),
+    () => (postId ? likeOverrides.get(postId) : undefined),
   );
-  const me = currentUser()?.userName;
-  const override = post ? likeOverrides.get(post.id) : null;
+  const me = useSession().user?.userName;
   if (override) return override;
   const liked = Boolean(me && post?.likes?.some((l) => l.userName === me));
   return { liked, total: post?.totalLikes ?? post?.likes?.length ?? 0 };
