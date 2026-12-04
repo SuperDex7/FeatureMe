@@ -85,6 +85,14 @@ public class UserController {
         this.emailVerificationService = emailVerificationService;
     }
 
+    // Logins made before a password change stop working (optional for hand-built tests)
+    private Feat.FeatureMe.Service.SessionGate sessionGate;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setSessionGate(Feat.FeatureMe.Service.SessionGate sessionGate) {
+        this.sessionGate = sessionGate;
+    }
+
     // Before launch only admins and early-access accounts can log in, and nobody can sign up.
     // Optional, so tests that build this by hand behave as after launch.
     private Feat.FeatureMe.Service.LaunchGate launchGate;
@@ -659,7 +667,7 @@ public class UserController {
      * Change user password
      */
     @PostMapping("/change-password")
-    public ResponseEntity<Map<String, String>> changePassword(@RequestBody Map<String, String> request) {
+    public ResponseEntity<Map<String, String>> changePassword(@RequestBody Map<String, String> request, HttpServletResponse response) {
         try {
             // Get the authenticated user
             Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
@@ -692,7 +700,13 @@ public class UserController {
             boolean success = userService.changePassword(currentUser.getId(), currentPassword, newPassword);
             
             if (success) {
-                return ResponseEntity.ok(Map.of("message", needsCurrent ? "Password changed successfully" : "Password set"));
+                // Log out every other device (someone else may have had the old password), and give
+                // this one a fresh login: the website gets a new cookie, the app saves "token"
+                if (sessionGate != null) sessionGate.endOlderSessions(currentUser.getId(), currentUser.getEmail());
+                String token = jwtService.generateToken(currentUser.getEmail(), currentUser.getRole(), currentUser.getEmail());
+                response.addHeader(HttpHeaders.SET_COOKIE, sessionCookie(token, Duration.ofHours(24)).toString());
+                return ResponseEntity.ok(Map.of("message", needsCurrent ? "Password changed successfully" : "Password set",
+                    "token", token));
             } else {
                 return ResponseEntity.badRequest()
                     .body(Map.of("error", "Current password is incorrect"));

@@ -108,7 +108,9 @@ export function parseMessage(message) {
     return { kind: 'system', text: text.split('|')[0].trim(), photo: url };
   }
   if (message?.type === 'FILE' || text.includes('| FILE_URL:')) {
-    const url = text.match(/\| FILE_URL:([^|]+)/)?.[1]?.trim() || null;
+    // Only https links (files are uploaded to our storage)
+    const found = text.match(/\| FILE_URL:([^|]+)/)?.[1]?.trim() || null;
+    const url = found && /^https:\/\//i.test(found) ? found : null;
     const size = Number(text.match(/\| FILE_SIZE:(\d+)/)?.[1] || 0);
     const name = text.match(/sent a file: ([^|]+)/)?.[1]?.trim() || 'File';
     const target = url || name;

@@ -198,10 +198,33 @@ public class UserService {
             fields.put("socialMedia", updatedUser.getSocialMedia().stream()
                 .filter(link -> link != null && !link.isBlank())
                 .map(link -> limit(link, 300))
+                .map(UserService::webLink)
+                .filter(java.util.Objects::nonNull)
                 .limit(10)
                 .toList());
         }
         atomicUpdates.setUserFields(id, fields);
+    }
+
+    /**
+     * Profile links are shown as clickable links, so only real web addresses are kept:
+     * "instagram.com/me" becomes "https://instagram.com/me"; "javascript:..." and other
+     * schemes are dropped.
+     */
+    static String webLink(String link) {
+        String value = link.trim();
+        if (!value.matches("(?i)^https?://.*")) {
+            if (value.matches("(?i)^[a-z][a-z0-9+.-]*:.*") && !value.matches("(?i)^[^:/]+:\\d+.*")) return null; // other scheme
+            value = "https://" + value;
+        }
+        try {
+            java.net.URI uri = new java.net.URI(value);
+            String host = uri.getHost();
+            if (host == null || !host.contains(".") || value.chars().anyMatch(c -> c < 0x21 || c == '"' || c == '<' || c == '>')) return null;
+            return value;
+        } catch (java.net.URISyntaxException e) {
+            return null;
+        }
     }
 
     private static String limit(String value, int max) {

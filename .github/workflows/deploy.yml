@@ -220,6 +220,13 @@ jobs:
                 ssl_ciphers ECDHE-RSA-AES256-GCM-SHA512:DHE-RSA-AES256-GCM-SHA512:ECDHE-RSA-AES256-GCM-SHA384:DHE-RSA-AES256-GCM-SHA384;
                 ssl_prefer_server_ciphers off;
 
+                # Security headers on every response (the HTTP block above only redirects).
+                # HSTS: browsers only use HTTPS for featureme.co for a year (cert renewal runs automatically).
+                server_tokens off;
+                add_header Strict-Transport-Security \"max-age=31536000\" always;
+                add_header Referrer-Policy \"strict-origin-when-cross-origin\" always;
+                add_header Permissions-Policy \"camera=(), microphone=(), geolocation=()\" always;
+
                 # Frontend
                 location / {
                     proxy_pass http://frontend;

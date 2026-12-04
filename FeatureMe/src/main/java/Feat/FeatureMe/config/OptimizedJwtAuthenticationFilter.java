@@ -45,6 +45,13 @@ public class OptimizedJwtAuthenticationFilter extends OncePerRequestFilter {
     private final JwtService jwtService;
     private final CachedUserDetailsService cachedUserDetailsService;
 
+    // Logins made before a password change are refused (optional, so tests can build this by hand)
+    private Feat.FeatureMe.Service.SessionGate sessions;
+
+    public void setSessionGate(Feat.FeatureMe.Service.SessionGate sessions) {
+        this.sessions = sessions;
+    }
+
     public OptimizedJwtAuthenticationFilter(JwtService jwtService, CachedUserDetailsService cachedUserDetailsService) {
         this.jwtService = jwtService;
         this.cachedUserDetailsService = cachedUserDetailsService;
@@ -119,6 +126,11 @@ public class OptimizedJwtAuthenticationFilter extends OncePerRequestFilter {
             userDetails = cachedUserDetailsService.loadUserByUsername(username);
         }
         if (!jwtService.validateToken(jwt, userDetails.getUsername())) return TOKEN_INVALID;
+        // The password was changed or reset after this login was made
+        if (sessions != null) {
+            java.util.Date issued = jwtService.extractIssuedAt(jwt);
+            if (!sessions.isCurrent(username, issued == null ? null : issued.toInstant())) return TOKEN_EXPIRED;
+        }
 
         UsernamePasswordAuthenticationToken authToken = new UsernamePasswordAuthenticationToken(
             userDetails, null, userDetails.getAuthorities());

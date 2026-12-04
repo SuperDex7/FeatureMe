@@ -496,6 +496,10 @@ public class PostsController {
         User user = userService.findByUsernameOrEmail(email)
             .orElseThrow(() -> new RuntimeException("User not found"));
         
+        // The website and app allow 500 characters; a little slack for line endings
+        if (comment == null || comment.isBlank() || comment.length() > 1000) {
+            return ResponseEntity.badRequest().body("Comments must be 1 to 500 characters.");
+        }
         postsService.addComment(id, user.getUserName(), comment);
         return ResponseEntity.ok("comment added");
     }

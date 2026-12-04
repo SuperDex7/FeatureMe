@@ -63,6 +63,11 @@ public class JwtService {
         return extractClaim(token, claims -> claims.get("email", String.class));
     }
     
+    // When the token was made (whole seconds)
+    public Date extractIssuedAt(String token) {
+        return extractClaim(token, Claims::getIssuedAt);
+    }
+
     // Extract expiration date from token
     public Date extractExpiration(String token) {
         return extractClaim(token, Claims::getExpiration);

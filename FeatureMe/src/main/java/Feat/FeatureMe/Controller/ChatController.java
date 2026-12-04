@@ -284,6 +284,9 @@ public class ChatController {
         chatMessage.setSender(sender.getUserName());
         chatMessage.setAddedBy(null);
         chatMessage.setType(ChatMessage.MessageType.CHAT);
+        // Always a new message: an id from the client would overwrite an existing one
+        chatMessage.setId(null);
+        requireValidText(chatMessage.getMessage());
 
         return chatService.sendMessage(chatMessage, chatRoomId);
     }
@@ -298,6 +301,20 @@ public class ChatController {
         }
 
         return chatService.leaveChat(chatRoomId, user.getUserName(), user.getUserName());
+    }
+
+    static final int MAX_MESSAGE_LENGTH = 4000;
+
+    /**
+     * Text messages can't be empty or huge, and can't carry the markers the server uses for
+     * files and chat photos (the apps would show them as an attachment linking anywhere).
+     */
+    static void requireValidText(String text) {
+        if (text == null || text.isBlank()) throw new IllegalArgumentException("Message is empty");
+        if (text.length() > MAX_MESSAGE_LENGTH) throw new IllegalArgumentException("Message is too long");
+        if (text.contains("FILE_URL:") || text.contains("PHOTO_URL:") || text.contains("FILE_SIZE:")) {
+            throw new IllegalArgumentException("Message can't contain that text");
+        }
     }
 
     private User requireChatMember(Principal principal, String chatRoomId) {

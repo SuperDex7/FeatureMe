@@ -111,6 +111,13 @@ public class PasswordResetService {
     /**
      * Reset password with code
      */
+    private SessionGate sessionGate;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setSessionGate(SessionGate sessionGate) {
+        this.sessionGate = sessionGate;
+    }
+
     public boolean resetPassword(String email, String code, String newPassword) {
         Optional<PasswordResetCode> resetCodeOpt = checkCode(email, code);
         if (resetCodeOpt.isEmpty()) {
@@ -131,6 +138,8 @@ public class PasswordResetService {
         
         User user = userOpt.get();
         userRepository.setPassword(user.getId(), passwordEncoder.encode(newPassword));
+        // Whoever was logged in to this account (maybe the reason for the reset) is logged out
+        if (sessionGate != null) sessionGate.endOlderSessions(user.getId(), user.getEmail());
         // They got the code at this email, so it's theirs
         userRepository.confirmEmail(user.getId());
         

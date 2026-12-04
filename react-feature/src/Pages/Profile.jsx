@@ -448,7 +448,12 @@ export default function Profile() {
   }
 
   const badges = Array.isArray(user.badges) ? user.badges : [];
-  const socials = (user.socialMedia || []).filter(Boolean).slice(0, 6);
+  // Only real web addresses become links (never "javascript:" and the like)
+  const socials = (user.socialMedia || [])
+    .filter(Boolean)
+    .map((link) => (/^https?:\/\//i.test(link) ? link : /^[a-z][a-z0-9+.-]*:/i.test(link) ? null : `https://${link}`))
+    .filter(Boolean)
+    .slice(0, 6);
   const TABS = [
     { id: 'posts', label: 'Posts', count: user.posts?.length || 0 },
     { id: 'demos', label: 'Demos', count: user.demo?.length || 0 },

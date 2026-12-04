@@ -188,6 +188,12 @@ public class PostsService {
     }
     
         
+    private static String clip(String text, int max) {
+        if (text == null) return null;
+        String trimmed = text.trim();
+        return trimmed.length() > max ? trimmed.substring(0, max) : trimmed;
+    }
+
     public Posts createPost(String authorId, Posts posts) {
         User author = userRepository.findById(authorId)
                      .orElseThrow(() -> new IllegalArgumentException("User not found"));
@@ -203,8 +209,8 @@ public class PostsService {
         Posts post = new Posts(
             null,
             author,
-            posts.getTitle(),
-            posts.getDescription(),
+            clip(posts.getTitle(), 100),        // the apps allow 50 and 300; never store huge text
+            clip(posts.getDescription(), 1000),
             new ArrayList<>(), // Start with empty approved features
             posts.getPrice(),
             posts.getGenre(),

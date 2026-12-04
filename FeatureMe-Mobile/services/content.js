@@ -1,6 +1,6 @@
 // Posts, people, follows, likes, comments, feature requests and reports.
 import { useSyncExternalStore } from 'react';
-import api from './api';
+import api, { saveToken } from './api';
 import { currentUser, useSession } from './session';
 
 const pageOf = (data) => ({
@@ -129,8 +129,12 @@ export const getSuggestions = (limit = 10) =>
   api.get('/user-relations/suggestions', { params: { limit } }).then((r) => r.data || []);
 
 export const updateProfile = (formData) => api.patch('/user/update', formData);
-export const changePassword = (currentPassword, newPassword) =>
-  api.post('/user/change-password', { currentPassword, newPassword });
+// Changing it logs out every other device; the server sends this one a fresh login to keep
+export async function changePassword(currentPassword, newPassword) {
+  const res = await api.post('/user/change-password', { currentPassword, newPassword });
+  if (res.data?.token) await saveToken(res.data.token);
+  return res;
+}
 export const deleteAccount = (userId) => api.delete(`/user/delete/${encodeURIComponent(userId)}`);
 
 // ---- Reports ---------------------------------------------------------------

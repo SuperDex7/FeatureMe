@@ -64,6 +64,13 @@ public class WebSocketAuthInterceptor implements ChannelInterceptor, HandshakeIn
         this.moderationGate = moderationGate;
     }
 
+    private Feat.FeatureMe.Service.SessionGate sessionGate;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setSessionGate(Feat.FeatureMe.Service.SessionGate sessionGate) {
+        this.sessionGate = sessionGate;
+    }
+
     public WebSocketAuthInterceptor(JwtService jwtService,
                                     UserService userService,
                                     ChatService chatService) {
@@ -174,6 +181,13 @@ public class WebSocketAuthInterceptor implements ChannelInterceptor, HandshakeIn
             String subject = jwtService.extractUsername(jwt); // verifies the signature
             if (subject == null || !jwtService.validateToken(jwt, subject)) {
                 throw new AccessDeniedException("Invalid or expired token");
+            }
+            // Made before the password was changed or reset
+            if (sessionGate != null) {
+                Date issued = jwtService.extractIssuedAt(jwt);
+                if (!sessionGate.isCurrent(subject, issued == null ? null : issued.toInstant())) {
+                    throw new AccessDeniedException("Invalid or expired token");
+                }
             }
             User user = userService.findByUsernameOrEmail(subject)
                 .orElseThrow(() -> new AccessDeniedException("User not found"));

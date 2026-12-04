@@ -32,6 +32,13 @@ public class SecurityConfig /*extends WebSecurityConfigurationAdapter*/ {
         this.rateLimitingFilter = rateLimitingFilter;
     }
 
+    private org.springframework.beans.factory.ObjectProvider<Feat.FeatureMe.Service.SessionGate> sessionGate;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setSessionGate(org.springframework.beans.factory.ObjectProvider<Feat.FeatureMe.Service.SessionGate> sessionGate) {
+        this.sessionGate = sessionGate;
+    }
+
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity httpSecurity, CachedUserDetailsService cachedUserDetailsService,
             org.springframework.beans.factory.ObjectProvider<Feat.FeatureMe.Service.ModerationGate> moderationGate,
@@ -137,7 +144,9 @@ public class SecurityConfig /*extends WebSecurityConfigurationAdapter*/ {
 
     @Bean
     public OptimizedJwtAuthenticationFilter optimizedJwtAuthenticationFilter(CachedUserDetailsService cachedUserDetailsService) {
-        return new OptimizedJwtAuthenticationFilter(jwtService, cachedUserDetailsService);
+        OptimizedJwtAuthenticationFilter filter = new OptimizedJwtAuthenticationFilter(jwtService, cachedUserDetailsService);
+        if (sessionGate != null) filter.setSessionGate(sessionGate.getIfAvailable());
+        return filter;
     }
 
     /** Spring Boot would also run every Filter bean on its own, outside the security chain */
