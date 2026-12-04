@@ -2,7 +2,7 @@ import { useState } from "react";
 import useReportTabs from "../../hooks/useReportTabs";
 import Icon from "../ui/Icon";
 import {
-  adminDeleteComment, closeContentReport, deletePost, getContentReports, removeImage, timeOutUser,
+  adminDeleteComment, closeContentReport, deletePost, getContentReports, recordContentReportAction, removeImage, timeOutUser,
 } from "../../services/AdminService";
 import { saleError } from "../../services/SalesService";
 import { CONTENT_REPORT_REASONS, CONTENT_TYPE_LABELS } from "../../constants/reportReasons";
@@ -60,23 +60,42 @@ function ContentReportItem({ report, onClosed }) {
   const open = report.status === "OPEN";
   const owner = report.ownerUserName ? `@${report.ownerUserName}` : "someone";
 
-  const close = async (outcome, did) => {
-    const text = [did, note.trim()].filter(Boolean).join(": ");
-    await closeContentReport(report.id, outcome, text);
-    onClosed(report.id);
-  };
+  // What's been done so far: saved on the report, so it's still shown after a reload
+  const [done, setDone] = useState(report.actions || []);
+  const doneKeys = new Set(done.map((a) => a.key));
 
-  // Does the action, then closes the report as resolved with what was done
-  const act = async (key, call, did) => {
-    setBusy(key);
+  // Does one thing (delete, time out...). The report stays open, so several can be done.
+  const act = async (a) => {
+    setBusy(a.key);
     setError(null);
     try {
-      if (call) await call();
-      await close(did ? "RESOLVED" : key, did);
+      await a.call();
+      try {
+        const saved = await recordContentReportAction(report.id, a.key, a.did);
+        setDone((prev) => [...prev, saved]);
+      } catch {
+        // It was done; only remembering it failed
+        setDone((prev) => [...prev, { key: a.key, did: a.did }]);
+      }
+    } catch (err) {
+      setError(saleError(err, "That didn't work. Try again."));
+    } finally {
+      setBusy(null);
+      setConfirm(null);
+    }
+  };
+
+  // Closes it as resolved or dismissed, with what was done and the note
+  const close = async (outcome) => {
+    setBusy(outcome);
+    setError(null);
+    try {
+      const text = [...done.map((a) => a.did), note.trim()].filter(Boolean).join(". ");
+      await closeContentReport(report.id, outcome, text);
+      onClosed(report.id);
     } catch (err) {
       setError(saleError(err, "That didn't work. Try again."));
       setBusy(null);
-      setConfirm(null);
     }
   };
 
@@ -101,8 +120,20 @@ function ContentReportItem({ report, onClosed }) {
       </div>
       <p className="fm-admin__reason"><strong>{REASON_LABELS[report.type]?.[report.reason] || report.reason}</strong></p>
       {report.details && <p className="fm-admin__details">{report.details}</p>}
-      <Snapshot report={report} />
+      {/* A removed picture's file is gone, so don't show a broken image */}
+      <Snapshot report={{
+        ...report,
+        imageUrl: doneKeys.has("pic") ? null : report.imageUrl,
+        bannerUrl: doneKeys.has("banner") ? null : report.bannerUrl,
+      }} />
       {where && <a className="fm-link-btn" href={where.href}>{where.label}</a>}
+      {open && done.length > 0 && (
+        <ul className="fm-admin__done" aria-label="Done so far">
+          {done.map((a, i) => (
+            <li key={`${a.key}-${i}`}><Icon name="check" size={16} />{a.did}{a.by ? <span className="fm-sales__muted"> · @{a.by}</span> : null}</li>
+          ))}
+        </ul>
+      )}
       {open ? (
         <div className="fm-admin__close">
           <textarea
@@ -115,22 +146,22 @@ function ContentReportItem({ report, onClosed }) {
             onChange={(e) => setNote(e.target.value)}
           />
           <div className="fm-sales__actions">
-            {actions.map((a) => (
+            {actions.filter((a) => !doneKeys.has(a.key)).map((a) => (
               <button
                 key={a.key}
                 type="button"
                 className={`fm-btn ${a.key === "timeout" ? "fm-btn--secondary" : "fm-btn--danger"}`}
                 disabled={busy !== null}
-                onClick={() => (a.confirm && confirm !== a.key ? setConfirm(a.key) : act(a.key, a.call, a.did))}
+                onClick={() => (a.confirm && confirm !== a.key ? setConfirm(a.key) : act(a))}
               >
                 {busy === a.key ? "Working…" : confirm === a.key ? `Yes, ${a.label.toLowerCase()} for good` : a.label}
               </button>
             ))}
-            <button type="button" className="fm-btn fm-btn--primary" disabled={busy !== null} onClick={() => act("RESOLVED", null, null)}>
-              <Icon name="check" size={18} />Resolved
+            <button type="button" className="fm-btn fm-btn--primary" disabled={busy !== null} onClick={() => close("RESOLVED")}>
+              <Icon name="check" size={18} />{busy === "RESOLVED" ? "Closing…" : "Resolved"}
             </button>
-            <button type="button" className="fm-btn fm-btn--secondary" disabled={busy !== null} onClick={() => act("DISMISSED", null, null)}>
-              Dismiss
+            <button type="button" className="fm-btn fm-btn--secondary" disabled={busy !== null} onClick={() => close("DISMISSED")}>
+              {busy === "DISMISSED" ? "Closing…" : "Dismiss"}
             </button>
           </div>
           {error && <p className="fm-field__error" role="alert">{error}</p>}

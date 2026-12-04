@@ -227,3 +227,30 @@
   border-radius: var(--fm-radius-md);
   object-fit: contain;
 }
+
+/* Reported content: what's been done so far (the report stays open until closed) */
+.fm-admin__done {
+  list-style: none;
+  margin: 0;
+  padding: var(--fm-space-2) var(--fm-space-3);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  text-align: left;
+  border-radius: var(--fm-radius-md);
+  background: var(--fm-surface-2);
+}
+
+.fm-admin__done li {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  gap: var(--fm-space-2);
+  color: var(--fm-text);
+}
+
+.fm-admin__done svg {
+  color: var(--fm-accent);
+  flex: none;
+}
