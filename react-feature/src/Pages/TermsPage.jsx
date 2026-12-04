@@ -3,7 +3,7 @@ import Footer from "../Components/Footer";
 import "../Styling/PrivacyPage.css";
 
 // Change this whenever the terms change. A draft until a lawyer has read it.
-const LAST_UPDATED = "December 2, 2026";
+const LAST_UPDATED = "December 4, 2026";
 
 function TermsPage() {
   return (
@@ -54,7 +54,10 @@ function TermsPage() {
               <li>scrape FeatureMe, overload or attack it, or try to get into accounts or systems that aren&apos;t yours; or</li>
               <li>help anyone else do any of these.</li>
             </ul>
-            <p>We can remove content or limit accounts that break these rules.</p>
+            <p>
+              <strong>There&apos;s no tolerance for objectionable content or abusive users.</strong> We review reports within 24 hours.
+              Content that breaks these rules is removed, and the accounts behind it can be timed out or banned, without notice when it&apos;s serious.
+            </p>
           </section>
 
           <section>
@@ -84,7 +87,7 @@ function TermsPage() {
           <section>
             <h2>8. Messages and other people</h2>
             <p>
-              You&apos;re responsible for what you send in messages and comments. Collaborations, splits or deals you agree with other people outside FeatureMe&apos;s selling features are between you and them. You can report users or content that break these rules by emailing us.
+              You&apos;re responsible for what you send in messages and comments. Collaborations, splits or deals you agree with other people outside FeatureMe&apos;s selling features are between you and them. To report a post, comment, profile or message, use Report in its &ldquo;&hellip;&rdquo; menu. You can also block anyone: they won&apos;t be able to message you, follow you, comment on or like your posts, or feature you, and you won&apos;t see their posts, comments or messages.
             </p>
           </section>
 

@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "FeatureMe Mobile",
+    "name": "FeatureMe",
     "slug": "FeatureMe-Mobile",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -8,18 +8,18 @@
     "scheme": "featurememobile",
     "userInterfaceStyle": "dark",
     "ios": {
-      "supportsTablet": true,
+      "supportsTablet": false,
       "bundleIdentifier": "com.featureme.app",
-      "buildNumber": "10",
+      "buildNumber": "11",
       "associatedDomains": [
         "applinks:featureme.co",
         "applinks:www.featureme.co"
       ],
       "infoPlist": {
         "NSPhotoLibraryUsageDescription": "FeatureMe uses your photo library so you can pick a profile picture or banner, send a photo in a message, or add a screenshot to a bug report.",
-        "NSPhotoLibraryAddUsageDescription": "This app needs access to save images to your photo library.",
-        "NSCameraUsageDescription": "This app needs access to your camera to take photos for your profile.",
-        "NSMicrophoneUsageDescription": "This app needs access to your microphone for audio features.",
+        "NSPhotoLibraryAddUsageDescription": "FeatureMe saves an image to your photo library only when you choose to save one.",
+        "NSCameraUsageDescription": "FeatureMe uses the camera only if you choose to take a photo for your profile, banner or a message.",
+        "NSMicrophoneUsageDescription": "FeatureMe uses the microphone only if you choose to record audio to share. It never listens in the background.",
         "UIBackgroundModes": [
           "audio"
         ],
