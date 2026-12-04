@@ -128,7 +128,7 @@ function ContentReportItem({ report, onClosed }) {
       }} />
       {where && <a className="fm-link-btn" href={where.href}>{where.label}</a>}
       {open && done.length > 0 && (
-        <ul className="fm-admin__done" aria-label="Done so far">
+        <ul className="fm-admin__taken" aria-label="Done so far">
           {done.map((a, i) => (
             <li key={`${a.key}-${i}`}><Icon name="check" size={16} />{a.did}{a.by ? <span className="fm-sales__muted"> · @{a.by}</span> : null}</li>
           ))}

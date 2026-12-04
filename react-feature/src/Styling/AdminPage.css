@@ -14,19 +14,25 @@
   padding: 0;
   display: flex;
   flex-direction: column;
+  /* Each report is its own card, with clear space between them */
+  gap: var(--fm-space-4);
 }
 
 .fm-admin__report {
   display: flex;
   flex-direction: column;
   gap: var(--fm-space-2);
-  padding: var(--fm-space-4) 0;
-  border-top: 1px solid var(--fm-border);
+  padding: var(--fm-space-4);
+  border: 1px solid var(--fm-border-strong, var(--fm-border));
+  border-radius: var(--fm-radius-lg);
+  background: var(--fm-surface-2);
 }
 
-.fm-admin__report:first-child {
-  border-top: 0;
-  padding-top: 0;
+/* Who and when sits apart from the report's content */
+.fm-admin__report-head {
+  padding-bottom: var(--fm-space-3);
+  margin-bottom: var(--fm-space-1);
+  border-bottom: 1px solid var(--fm-border);
 }
 
 .fm-admin__report-head {
@@ -174,7 +180,7 @@
   flex-direction: column;
   gap: var(--fm-space-2);
   padding: var(--fm-space-3);
-  background: var(--fm-surface-2);
+  background: var(--fm-surface);
   border-radius: var(--fm-radius-md);
 }
 
@@ -208,7 +214,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--fm-space-2);
-  background: var(--fm-surface-2);
+  background: var(--fm-surface);
   border-radius: var(--fm-radius-md);
   font-size: var(--fm-text-sm);
 }
@@ -229,7 +235,7 @@
 }
 
 /* Reported content: what's been done so far (the report stays open until closed) */
-.fm-admin__done {
+.fm-admin__taken {
   list-style: none;
   margin: 0;
   padding: var(--fm-space-2) var(--fm-space-3);
@@ -239,10 +245,10 @@
   gap: 4px;
   text-align: left;
   border-radius: var(--fm-radius-md);
-  background: var(--fm-surface-2);
+  background: var(--fm-surface);
 }
 
-.fm-admin__done li {
+.fm-admin__taken li {
   display: flex;
   justify-content: flex-start;
   align-items: center;
@@ -250,7 +256,7 @@
   color: var(--fm-text);
 }
 
-.fm-admin__done svg {
+.fm-admin__taken svg {
   color: var(--fm-accent);
   flex: none;
 }
