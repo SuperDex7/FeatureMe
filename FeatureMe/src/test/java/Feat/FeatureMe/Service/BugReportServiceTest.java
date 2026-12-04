@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.http.HttpStatus;
 
 import Feat.FeatureMe.Entity.BugReport;
@@ -27,13 +28,15 @@ import Feat.FeatureMe.Entity.User;
 class BugReportServiceTest {
 
     private MongoTemplate mongo;
+    private S3Service s3;
     private BugReportService service;
     private final Instant now = Instant.parse("2026-12-03T12:00:00Z");
 
     @BeforeEach
     void setUp() {
         mongo = mock(MongoTemplate.class);
-        service = new BugReportService(mongo, "salt");
+        s3 = mock(S3Service.class);
+        service = new BugReportService(mongo, s3, "salt");
         when(mongo.insert(any(BugReport.class))).thenAnswer(call -> call.getArgument(0));
     }
 
@@ -96,15 +99,87 @@ class BugReportServiceTest {
     }
 
     @Test
-    @DisplayName("the admin closes one as fixed or dismissed, once")
+    @DisplayName("the admin closes one as fixed or dismissed, once, and its screenshot is deleted")
     void close() {
         User admin = jane();
         assertThatThrownBy(() -> service.close("b1", "MAYBE", "", admin, now)).isInstanceOf(SaleException.class);
-        com.mongodb.client.result.UpdateResult done = com.mongodb.client.result.UpdateResult.acknowledged(1, 1L, null);
-        when(mongo.updateFirst(any(Query.class), any(org.springframework.data.mongodb.core.query.Update.class), eq(BugReport.class))).thenReturn(done);
+        BugReport before = new BugReport();
+        before.setId("b1");
+        before.setScreenshotKey("private/bug-reports/b1.png");
+        when(mongo.findAndModify(any(Query.class), any(Update.class), eq(BugReport.class))).thenReturn(before);
         service.close("b1", BugReport.FIXED, "Fixed in 1.0.1", admin, now);
-        ArgumentCaptor<org.springframework.data.mongodb.core.query.Update> update = ArgumentCaptor.forClass(org.springframework.data.mongodb.core.query.Update.class);
-        verify(mongo).updateFirst(any(Query.class), update.capture(), eq(BugReport.class));
+        ArgumentCaptor<Update> update = ArgumentCaptor.forClass(Update.class);
+        verify(mongo).findAndModify(any(Query.class), update.capture(), eq(BugReport.class));
         assertThat(update.getValue().getUpdateObject().get("$set").toString()).contains("FIXED").contains("Fixed in 1.0.1");
+        assertThat(update.getValue().getUpdateObject().get("$unset").toString()).contains("screenshotKey");
+        verify(s3).deleteFile("private/bug-reports/b1.png");
+
+        // Already closed
+        when(mongo.findAndModify(any(Query.class), any(Update.class), eq(BugReport.class))).thenReturn(null);
+        when(mongo.exists(any(Query.class), eq(BugReport.class))).thenReturn(true);
+        assertThatThrownBy(() -> service.close("b1", BugReport.FIXED, "", admin, now))
+            .extracting(e -> ((SaleException) e).status()).isEqualTo(HttpStatus.CONFLICT);
+    }
+
+    private static final byte[] PNG = { (byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13 };
+    private static final byte[] JPEG = { (byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0, 16 };
+
+    @Test
+    @DisplayName("a logged-in person's screenshot is stored privately under the report's id")
+    void screenshot() {
+        BugReport r = service.submit(bug("The play button does nothing"), PNG, jane(), "ip", now);
+        assertThat(r.getId()).isNotBlank();
+        assertThat(r.getScreenshotKey()).isEqualTo("private/bug-reports/" + r.getId() + ".png");
+        verify(s3).uploadPrivateBytes(r.getScreenshotKey(), PNG);
+        assertThat(service.submit(bug("The play button does nothing"), JPEG, jane(), "ip", now).getScreenshotKey()).endsWith(".jpg");
+    }
+
+    @Test
+    @DisplayName("screenshots: not when logged out, not over 5 MB, and only real pictures (checked by content, not name)")
+    void screenshotRefused() {
+        assertThatThrownBy(() -> service.submit(bug("The play button does nothing"), PNG, null, "ip", now))
+            .extracting(e -> ((SaleException) e).status()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        byte[] huge = new byte[BugReportService.MAX_SCREENSHOT_BYTES + 1];
+        System.arraycopy(PNG, 0, huge, 0, PNG.length);
+        assertThatThrownBy(() -> service.submit(bug("The play button does nothing"), huge, jane(), "ip", now))
+            .extracting(e -> ((SaleException) e).status()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
+        byte[] html = "<html><script>alert(1)</script>".getBytes();
+        assertThatThrownBy(() -> service.submit(bug("The play button does nothing"), html, jane(), "ip", now))
+            .extracting(e -> ((SaleException) e).status()).isEqualTo(HttpStatus.BAD_REQUEST);
+        verify(s3, never()).uploadPrivateBytes(any(), any());
+        verify(mongo, never()).insert(any(BugReport.class));
+    }
+
+    @Test
+    @DisplayName("if the upload fails, nothing is saved and they're told to try again")
+    void uploadFails() {
+        org.mockito.Mockito.doThrow(new RuntimeException("S3 down")).when(s3).uploadPrivateBytes(any(), any());
+        assertThatThrownBy(() -> service.submit(bug("The play button does nothing"), PNG, jane(), "ip", now))
+            .extracting(e -> ((SaleException) e).status()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        verify(mongo, never()).insert(any(BugReport.class));
+    }
+
+    @Test
+    @DisplayName("the admin list gets short-lived links to screenshots")
+    void listLinks() {
+        BugReport withPic = new BugReport();
+        withPic.setScreenshotKey("private/bug-reports/b1.png");
+        when(mongo.find(any(Query.class), eq(BugReport.class))).thenReturn(java.util.List.of(withPic, new BugReport()));
+        when(s3.privateViewUrl("private/bug-reports/b1.png", BugReportService.SCREENSHOT_LINK)).thenReturn("https://signed");
+        var items = service.list(true, 0, 20);
+        assertThat(items.get(0).getScreenshotUrl()).isEqualTo("https://signed");
+        assertThat(items.get(1).getScreenshotUrl()).isNull();
+    }
+
+    @Test
+    @DisplayName("screenshots older than 90 days are deleted, even on open reports")
+    void oldScreenshots() {
+        BugReport old = new BugReport();
+        old.setId("b9");
+        old.setScreenshotKey("private/bug-reports/b9.jpg");
+        when(mongo.find(any(Query.class), eq(BugReport.class))).thenReturn(java.util.List.of(old));
+        assertThat(service.deleteOldScreenshots(now)).isEqualTo(1);
+        verify(s3).deleteFile("private/bug-reports/b9.jpg");
+        verify(mongo).updateFirst(any(Query.class), any(Update.class), eq(BugReport.class));
     }
 }

@@ -16,7 +16,8 @@ import org.springframework.data.mongodb.core.mapping.Document;
 @CompoundIndexes({
     @CompoundIndex(name = "status_time_idx", def = "{'status': 1, 'createdAt': 1}"),
     @CompoundIndex(name = "reporter_time_idx", def = "{'reporterId': 1, 'createdAt': -1}"),
-    @CompoundIndex(name = "network_time_idx", def = "{'networkHash': 1, 'createdAt': -1}")
+    @CompoundIndex(name = "network_time_idx", def = "{'networkHash': 1, 'createdAt': -1}"),
+    @CompoundIndex(name = "screenshot_time_idx", def = "{'screenshotKey': 1, 'createdAt': 1}")
 })
 public class BugReport {
 
@@ -40,6 +41,11 @@ public class BugReport {
     private String reporterUserName;
     /** For a reply when they weren't logged in (optional) */
     private String contactEmail;
+    /** Where their screenshot is in S3 (private/bug-reports/...), if they added one */
+    private String screenshotKey;
+    /** A short-lived link to the screenshot, made for the admin page (not stored) */
+    @org.springframework.data.annotation.Transient
+    private String screenshotUrl;
     /** A hash of their IP address, only to limit how many someone can send */
     private String networkHash;
     private String status;
@@ -70,6 +76,11 @@ public class BugReport {
     @com.fasterxml.jackson.annotation.JsonIgnore
     public String getNetworkHash() { return networkHash; }
     public void setNetworkHash(String networkHash) { this.networkHash = networkHash; }
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public String getScreenshotKey() { return screenshotKey; }
+    public void setScreenshotKey(String screenshotKey) { this.screenshotKey = screenshotKey; }
+    public String getScreenshotUrl() { return screenshotUrl; }
+    public void setScreenshotUrl(String screenshotUrl) { this.screenshotUrl = screenshotUrl; }
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
     public Instant getCreatedAt() { return createdAt; }

@@ -196,6 +196,8 @@ public class S3Service
 		if (extension.endsWith(".jpg") || extension.endsWith(".jpeg")) return "image/jpeg";
 		if (extension.endsWith(".png")) return "image/png";
 		if (extension.endsWith(".gif")) return "image/gif";
+		if (extension.endsWith(".webp")) return "image/webp";
+		if (extension.endsWith(".heic")) return "image/heic";
 		if (extension.endsWith(".pdf")) return "application/pdf";
 		if (extension.endsWith(".zip")) return "application/zip";
 		
@@ -231,6 +233,35 @@ public class S3Service
 			.key(keyName)
 			.responseContentDisposition("attachment; filename=\"" + safeName.replaceAll("[^\\x20-\\x7E]", "_")
 				+ "\"; filename*=UTF-8''" + java.net.URLEncoder.encode(safeName, java.nio.charset.StandardCharsets.UTF_8).replace("+", "%20"))
+			.build();
+		return s3Presigner.presignGetObject(GetObjectPresignRequest.builder()
+			.signatureDuration(validFor)
+			.getObjectRequest(get)
+			.build()).url().toString();
+	}
+
+	/** Uploads a small private file (e.g. a bug report screenshot) from memory */
+	public void uploadPrivateBytes(String keyName, byte[] content) {
+		if (!keyName.startsWith(PRIVATE_PREFIX)) {
+			throw new IllegalArgumentException("Private files must be under " + PRIVATE_PREFIX);
+		}
+		s3Client.putObject(PutObjectRequest.builder()
+			.bucket(bucketName)
+			.key(keyName)
+			.contentType(getContentType(keyName))
+			.contentLength((long) content.length)
+			.build(), RequestBody.fromBytes(content));
+	}
+
+	/** A link that shows a private image in the browser and stops working after validFor */
+	public String privateViewUrl(String keyName, java.time.Duration validFor) {
+		if (keyName == null || !keyName.startsWith(PRIVATE_PREFIX)) {
+			throw new IllegalArgumentException("Not a private file");
+		}
+		GetObjectRequest get = GetObjectRequest.builder()
+			.bucket(bucketName)
+			.key(keyName)
+			.responseContentDisposition("inline")
 			.build();
 		return s3Presigner.presignGetObject(GetObjectPresignRequest.builder()
 			.signatureDuration(validFor)
