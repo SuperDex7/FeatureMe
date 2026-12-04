@@ -963,7 +963,7 @@ public class SellingService {
         }
         if (buyer != null) {
             notificationService.notify(buyer, postId, seller, "Someone bought the exclusive for '" + title
-                + "' just before you. You've been refunded in full.", NotificationsDTO.NotiType.POST);
+                + "' just before you. You've been refunded in full.", NotificationsDTO.NotiType.POST, PushService.Kind.SALES);
         }
     }
 

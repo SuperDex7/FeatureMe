@@ -156,4 +156,32 @@ class NotificationServiceTest {
         verify(mongoTemplate, never()).updateFirst(any(Query.class), any(Update.class), eq(User.class));
         verify(repository, never()).deleteByRecipient(anyString());
     }
+
+    @Test
+    @DisplayName("a notification with a push kind goes to their phone too, opening the right screen")
+    void pushes() {
+        PushService push = mock(PushService.class);
+        service.setPush(push);
+        service.notify("alice", "p1", "bob", "Liked Your Post!", NotificationsDTO.NotiType.POST, PushService.Kind.LIKES);
+        verify(push).send("alice", PushService.Kind.LIKES, "bob", "Liked Your Post!", "/post/p1");
+
+        service.notify("alice", null, "bob", "Started Following You!", NotificationsDTO.NotiType.PROFILE, PushService.Kind.FOLLOWS);
+        verify(push).send("alice", PushService.Kind.FOLLOWS, "bob", "Started Following You!", "/profile/bob");
+
+        service.notify("alice", "p2", "System", "Your post is now published!", NotificationsDTO.NotiType.POST,
+            PushService.Kind.FEATURES, "/activity?tab=requests");
+        verify(push).send("alice", PushService.Kind.FEATURES, "FeatureMe", "Your post is now published!", "/activity?tab=requests");
+    }
+
+    @Test
+    @DisplayName("no push for in-app-only notifications, your own actions, or from someone you blocked")
+    void noPush() {
+        PushService push = mock(PushService.class);
+        service.setPush(push);
+        service.notify("alice", "p1", "bob", "You approved the feature request", NotificationsDTO.NotiType.POST);
+        service.notify("alice", "p1", "alice", "Liked Your Post!", NotificationsDTO.NotiType.POST, PushService.Kind.LIKES);
+        when(mongoTemplate.exists(any(Query.class), eq("blocks"))).thenReturn(true);
+        service.notify("alice", "p1", "troll", "Liked Your Post!", NotificationsDTO.NotiType.POST, PushService.Kind.LIKES);
+        verify(push, never()).send(anyString(), any(), any(), any(), any());
+    }
 }

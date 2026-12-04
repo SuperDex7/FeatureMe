@@ -58,6 +58,9 @@ public class MongoIndexConfig implements CommandLineRunner {
         
         // User Relations Collection Indexes
         createUserRelationIndexes();
+
+        // Phones that get push notifications (PushService)
+        createPushTokenIndexes();
         
         // Chat Collections Indexes
         createChatIndexes();
@@ -515,6 +518,15 @@ public class MongoIndexConfig implements CommandLineRunner {
                                             .named("email_verification_expiry_idx"));
         } catch (Exception e) {
             System.err.println("Error creating email verification indexes: " + e.getMessage());
+        }
+    }
+
+    private void createPushTokenIndexes() {
+        try {
+            mongoTemplate.indexOps("push_tokens").ensureIndex(
+                new Index().on("userName", org.springframework.data.domain.Sort.Direction.ASC).named("push_user_idx"));
+        } catch (Exception e) {
+            System.err.println("Error creating push_tokens indexes: " + e.getMessage());
         }
     }
 

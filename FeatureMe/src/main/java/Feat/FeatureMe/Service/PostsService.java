@@ -275,7 +275,7 @@ public class PostsService {
                     postDto.id(),
                     author.getUserName(),
                     "Wants to feature you in their post '" + posts.getTitle() + "'. Approve or reject this feature request.",
-                    NotificationsDTO.NotiType.POST);
+                    NotificationsDTO.NotiType.POST, PushService.Kind.FEATURES, "/activity?tab=requests");
 
             }
             pushRequestCounts(requestedFeatures);
@@ -323,7 +323,7 @@ public class PostsService {
             User author = post.getAuthor();
             notificationService.notify(author.getUserName(), postId, "System",
                 "Your post '" + post.getTitle() + "' is now published! All featured users have approved.",
-                NotificationsDTO.NotiType.POST);
+                NotificationsDTO.NotiType.POST, PushService.Kind.FEATURES);
         } else {
             post.setStatus("PARTIALLY_APPROVED");
         }
@@ -368,7 +368,7 @@ public class PostsService {
             User author = post.getAuthor();
             notificationService.notify(author.getUserName(), postId, "System",
                 "Your post '" + post.getTitle() + "' is now published with approved features only.",
-                NotificationsDTO.NotiType.POST);
+                NotificationsDTO.NotiType.POST, PushService.Kind.FEATURES);
         } else if (!post.getFeatures().isEmpty()) {
             post.setStatus("PARTIALLY_APPROVED");
         }
@@ -382,7 +382,7 @@ public class PostsService {
         User author = post.getAuthor();
         notificationService.notify(author.getUserName(), postId, rejecterUserName,
             rejecterUserName + " rejected the feature request for '" + post.getTitle() + "'",
-            NotificationsDTO.NotiType.POST);
+            NotificationsDTO.NotiType.POST, PushService.Kind.FEATURES);
         
         postsRepository.save(post);
         pushRequestCounts(List.of(rejecterUserName));
@@ -485,7 +485,7 @@ public class PostsService {
                         null, // No post ID since it's deleted
                         author.getUserName(),
                         "Deleted their post '" + post.getTitle() + "' before you could approve/reject the feature request.",
-                        NotificationsDTO.NotiType.POST);
+                        NotificationsDTO.NotiType.POST, PushService.Kind.FEATURES);
 
                 }
             }
@@ -603,7 +603,7 @@ public class PostsService {
 
         if (isLiked) {
             if (author != null && !author.getUserName().equals(userName)) {
-                notificationService.notify(author.getUserName(), id, userName, "Liked Your Post!", NotificationsDTO.NotiType.POST);
+                notificationService.notify(author.getUserName(), id, userName, "Liked Your Post!", NotificationsDTO.NotiType.POST, PushService.Kind.LIKES);
             }
         } else {
             if (author != null) {
@@ -626,7 +626,7 @@ public class PostsService {
         foundPost.setTotalComments(foundPost.getTotalComments() + 1);
 
         if (author != null && !author.getUserName().equals(userName)) {
-            notificationService.notify(author.getUserName(), id, userName, "Commented on Your Post!", NotificationsDTO.NotiType.POST);
+            notificationService.notify(author.getUserName(), id, userName, "Commented on Your Post!", NotificationsDTO.NotiType.POST, PushService.Kind.COMMENTS);
         }
         // (No copy on the user anymore: comments live in post_comments)
         return Optional.of(foundPost);
@@ -829,7 +829,7 @@ public class PostsService {
         User author = post.getAuthor();
         if (author == null || author.getUserName().equals(userName)) return;
         notificationService.notify(author.getUserName(), id, userName,
-            "Downloaded Your Post '" + post.getTitle() + "'", NotificationsDTO.NotiType.POST);
+            "Downloaded Your Post '" + post.getTitle() + "'", NotificationsDTO.NotiType.POST, PushService.Kind.DOWNLOADS);
     }
     
     public void incrementTotalDownloads(String postId) {

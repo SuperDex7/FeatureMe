@@ -328,6 +328,13 @@ public class UserService {
         this.blocks = blocks;
     }
 
+    private PushService push;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setPush(PushService push) {
+        this.push = push;
+    }
+
     public void deleteUser(String id) {
         User user = userRepository.findById(id)
             .orElseThrow(() -> new IllegalArgumentException("User not found"));
@@ -384,6 +391,7 @@ public class UserService {
         // 7. Delete user relations (follow relationships)
         userRelationRepository.deleteByFollowerUserNameOrFollowingUserName(userName, userName);
         if (blocks != null) blocks.removeAllFor(userName);
+        if (push != null) push.removeAllFor(userName);
         
         // 8. Remove user from all chat rooms they're part of
         if (user.getChats() != null && !user.getChats().isEmpty()) {

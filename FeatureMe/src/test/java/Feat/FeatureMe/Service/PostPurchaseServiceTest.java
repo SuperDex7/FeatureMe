@@ -74,7 +74,7 @@ class PostPurchaseServiceTest {
         assertThat(license.getTerms()).contains("Up to 500,000 streams")
             .anyMatch(t -> t.contains("Prod. by seller"));
         assertThat(update.getValue().getUpdateObject().keySet()).containsExactly("$setOnInsert");
-        verify(notifications).notify(eq("seller"), eq("p1"), eq("buyer"), contains("Premium lease"), any());
+        verify(notifications).notify(eq("seller"), eq("p1"), eq("buyer"), contains("Premium lease"), any(), eq(PushService.Kind.SALES));
         // The sale is counted on the post
         ArgumentCaptor<Update> count = ArgumentCaptor.forClass(Update.class);
         verify(mongo).updateFirst(any(Query.class), count.capture(), eq(Posts.class));
@@ -91,7 +91,7 @@ class PostPurchaseServiceTest {
         when(mongo.upsert(any(Query.class), any(Update.class), eq(PostPurchase.class)))
             .thenThrow(new DuplicateKeyException("dup"));
         assertThat(purchases.recordPaid("cs_1", "pi_1", metadata, "Jane Doe", false, Instant.EPOCH)).isFalse();
-        verify(notifications, never()).notify(anyString(), anyString(), anyString(), anyString(), any());
+        verify(notifications, never()).notify(anyString(), anyString(), anyString(), anyString(), any(), any());
         verify(mongo, never()).updateFirst(any(Query.class), any(Update.class), eq(Posts.class));
     }
 

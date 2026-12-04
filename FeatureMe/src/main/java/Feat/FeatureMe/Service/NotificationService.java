@@ -42,6 +42,14 @@ public class NotificationService implements ApplicationRunner {
         this.live = live;
     }
 
+    private PushService push;
+
+    /** Optional so tests work without it */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setPush(PushService push) {
+        this.push = push;
+    }
+
     private void changed(String recipient) {
         if (live != null) live.notificationsChanged(recipient);
     }
@@ -52,7 +60,22 @@ public class NotificationService implements ApplicationRunner {
         this.mongoTemplate = mongoTemplate;
     }
 
+    /** A notification in the app only, with no phone push (e.g. "You approved ...", things they did themselves) */
     public void notify(String recipient, String refId, String actor, String text, NotificationsDTO.NotiType type) {
+        notify(recipient, refId, actor, text, type, null, null);
+    }
+
+    /** A notification that is also pushed to their phone, if they get this kind of push */
+    public void notify(String recipient, String refId, String actor, String text, NotificationsDTO.NotiType type,
+            PushService.Kind push) {
+        notify(recipient, refId, actor, text, type, push, null);
+    }
+
+    /**
+     * @param pushUrl the app screen the push opens; null for the one the notification list opens
+     */
+    public void notify(String recipient, String refId, String actor, String text, NotificationsDTO.NotiType type,
+            PushService.Kind pushKind, String pushUrl) {
         if (recipient == null || recipient.isBlank()) return;
         // Nothing from someone you've blocked (see BlockService; queried here
         // directly because BlockService itself depends on notifications)
@@ -63,6 +86,22 @@ public class NotificationService implements ApplicationRunner {
         }
         Notification saved = repository.save(new Notification(recipient, refId, actor, text, Instant.now(), type));
         if (live != null && saved != null) live.notification(recipient, saved.toDTO());
+        if (push != null && pushKind != null && !recipient.equals(actor)) {
+            boolean fromFeatureMe = actor == null || actor.isBlank() || "System".equals(actor);
+            push.send(recipient, pushKind, fromFeatureMe ? "FeatureMe" : actor, text,
+                pushUrl != null ? pushUrl : screenFor(refId, actor, type));
+        }
+    }
+
+    /** The app screen a notification opens (same as the app's notification list) */
+    static String screenFor(String refId, String actor, NotificationsDTO.NotiType type) {
+        String enc = refId == null ? null : java.net.URLEncoder.encode(refId, java.nio.charset.StandardCharsets.UTF_8);
+        if (type == NotificationsDTO.NotiType.POST && enc != null) return "/post/" + enc;
+        if (type == NotificationsDTO.NotiType.CHAT && enc != null) return "/chat/" + enc;
+        if (actor != null && !actor.isBlank() && !"System".equals(actor)) {
+            return "/profile/" + java.net.URLEncoder.encode(actor, java.nio.charset.StandardCharsets.UTF_8);
+        }
+        return "/activity";
     }
 
     /**

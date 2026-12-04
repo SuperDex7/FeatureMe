@@ -275,7 +275,7 @@ public class UserRelationService {
      * Add follow notification
      */
     private void addFollowNotification(User following, String followerUserName) {
-        notificationService.notify(following.getUserName(), null, followerUserName, "Started Following You!", NotificationsDTO.NotiType.PROFILE);
+        notificationService.notify(following.getUserName(), null, followerUserName, "Started Following You!", NotificationsDTO.NotiType.PROFILE, PushService.Kind.FOLLOWS);
     }
     
     /**

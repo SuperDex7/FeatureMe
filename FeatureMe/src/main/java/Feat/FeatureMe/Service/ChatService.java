@@ -45,6 +45,8 @@ public class ChatService {
     private FileUploadService fileUploadService;
     @Autowired
     private org.springframework.messaging.simp.SimpMessagingTemplate messagingTemplate;
+    @Autowired(required = false)
+    private PushService push;
 
     /**
      * Validates chat file uploads with role-based restrictions
@@ -160,7 +162,7 @@ public User validateJwtAndGetUser(String jwtToken) {
            
             thisUser.getChats().add(newChat.getChatRoomId());
             notificationService.notify(thisUser.getUserName(), newChat.getChatRoomId(), user.getUserName(),
-                "Added you to a chat named " + newChat.getChatName(), NotificationsDTO.NotiType.CHAT);
+                "Added you to a chat named " + newChat.getChatName(), NotificationsDTO.NotiType.CHAT, PushService.Kind.MESSAGES);
             atomicUpdates.addToUserList(thisUser.getUserName(), "chats", newChat.getChatRoomId());
         }
        // users.getChats().add(newChat.getChatRoomId());
@@ -219,7 +221,7 @@ return newChat;
             
             // Add notification to the user being added
             notificationService.notify(user.getUserName(), chat.getChatRoomId(), adderUserName,
-                "Added you to chat: " + chat.getChatName(), NotificationsDTO.NotiType.CHAT);
+                "Added you to chat: " + chat.getChatName(), NotificationsDTO.NotiType.CHAT, PushService.Kind.MESSAGES);
             
             // Update most recent chat
             chat.setMostRecentChat(new MostRecentChatDTO(
@@ -254,6 +256,10 @@ return newChat;
 
         
         chatsRepository.save(chatRoom);
+        if (push != null && chatMessage.getType() == ChatMessage.MessageType.CHAT) {
+            push.sendChatMessage(chatRoomId, chatRoom.getChatName(), chatRoom.getUsers(), chatMessage.getSender(),
+                PushService.chatPreview(chatMessage.getMessage(), false));
+        }
         return chatMessage;
 
     }
@@ -391,7 +397,7 @@ return newChat;
             
             // Add notification to the user being added
             notificationService.notify(userToAdd.getUserName(), chatRoomId, requester.getUserName(),
-                "Added you to chat: " + chat.getChatName(), NotificationsDTO.NotiType.CHAT);
+                "Added you to chat: " + chat.getChatName(), NotificationsDTO.NotiType.CHAT, PushService.Kind.MESSAGES);
             
             // Create join message
             ChatMessage joinMessage = new ChatMessage(
@@ -609,6 +615,10 @@ return newChat;
             
             chatMessageRepository.save(fileMessage);
             chatsRepository.save(chat);
+            if (push != null) {
+                push.sendChatMessage(chatRoomId, chat.getChatName(), chat.getUsers(), user.getUserName(),
+                    PushService.chatPreview(originalFilename, true));
+            }
             
             return new FileUploadResponse(
                 fileUrl,

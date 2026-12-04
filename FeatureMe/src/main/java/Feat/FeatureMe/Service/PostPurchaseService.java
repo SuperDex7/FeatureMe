@@ -104,7 +104,7 @@ public class PostPurchaseService {
             if (seller != null && buyer != null) {
                 notificationService.notify(seller, metadata.get("postId"), buyer,
                     buyer + " bought " + (tier == null ? "" : "the " + tier.displayName() + " of ")
-                        + "'" + metadata.get("postTitle") + "'", NotificationsDTO.NotiType.POST);
+                        + "'" + metadata.get("postTitle") + "'", NotificationsDTO.NotiType.POST, PushService.Kind.SALES);
             }
             List<SaleShare> shares = sharesFrom(metadata);
             if (shares != null) {
@@ -112,7 +112,7 @@ public class PostPurchaseService {
                     if (share.getUserId().equals(metadata.get("sellerId"))) continue;
                     notificationService.notify(share.getUserName(), metadata.get("postId"), seller,
                         "You earned " + LicensePdf.dollars(share.getCents()) + " from a sale of '"
-                            + metadata.get("postTitle") + "'", NotificationsDTO.NotiType.POST);
+                            + metadata.get("postTitle") + "'", NotificationsDTO.NotiType.POST, PushService.Kind.SALES);
                 }
             }
         }

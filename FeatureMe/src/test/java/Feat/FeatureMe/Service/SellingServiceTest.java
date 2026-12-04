@@ -643,7 +643,7 @@ class SellingServiceTest {
         verify(stripe, never()).refundInFull(anyString(), anyString(), anyBoolean());
         selling.recordSale("cs_3", "pi_3", paidMetadata("BASIC"), null, false, PAID_AT.plusSeconds(5));
         verify(stripe).refundInFull(eq("pi_3"), anyString(), anyBoolean());
-        verify(notifications).notify(eq("buyer"), eq("p1"), any(), org.mockito.ArgumentMatchers.contains("refunded"), any());
+        verify(notifications).notify(eq("buyer"), eq("p1"), any(), org.mockito.ArgumentMatchers.contains("refunded"), any(), eq(PushService.Kind.SALES));
     }
 
     @Test
@@ -667,7 +667,7 @@ class SellingServiceTest {
         org.mockito.Mockito.doThrow(new com.stripe.exception.ApiConnectionException("down"))
             .when(stripe).refundInFull(anyString(), anyString(), anyBoolean());
         selling.recordSale("cs_3", "pi_3", paidMetadata("BASIC"), null, false, PAID_AT.plusSeconds(5));
-        verify(notifications, never()).notify(any(), any(), any(), any(), any());
+        verify(notifications, never()).notify(any(), any(), any(), any(), any(), any());
     }
 
     @Test
