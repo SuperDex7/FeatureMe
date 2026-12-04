@@ -10,7 +10,8 @@ import org.springframework.stereotype.Service;
 import Feat.FeatureMe.Entity.User;
 import Feat.FeatureMe.Repository.UserRepository;
 
-import java.util.concurrent.TimeUnit;
+import java.time.Duration;
+import java.util.Map;
 
 @Service
 public class CachedUserDetailsService implements UserDetailsService {
@@ -22,14 +23,13 @@ public class CachedUserDetailsService implements UserDetailsService {
     private RedisTemplate<String, Object> redisTemplate;
 
     private static final String USER_CACHE_PREFIX = "user_details:";
-    private static final long CACHE_EXPIRY_MINUTES = 15; // Cache user details for 15 minutes
+    private static final Duration CACHE_EXPIRY = Duration.ofMinutes(15);
 
     @Override
     public UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
         // Try to get from cache first
         String cacheKey = USER_CACHE_PREFIX + username;
-        UserDetails cachedUserDetails = (UserDetails) redisTemplate.opsForValue().get(cacheKey);
-        
+        UserDetails cachedUserDetails = fromCache(cacheKey);
         if (cachedUserDetails != null) {
             return cachedUserDetails;
         }
@@ -46,9 +46,35 @@ public class CachedUserDetailsService implements UserDetailsService {
             .build();
 
         // Cache the user details
-        redisTemplate.opsForValue().set(cacheKey, userDetails, CACHE_EXPIRY_MINUTES, TimeUnit.MINUTES);
+        if (user.getUserName() != null && user.getPassword() != null && user.getRole() != null) {
+            try {
+                redisTemplate.opsForValue().set(cacheKey,
+                    Map.of("userName", user.getUserName(), "passwordHash", user.getPassword(), "role", user.getRole()), CACHE_EXPIRY);
+            } catch (RuntimeException e) {
+                // Redis down: just don't cache
+            }
+        }
 
         return userDetails;
+    }
+
+    /**
+     * The cached user, or null on a miss. Anything unreadable (Redis down, or an
+     * entry in an older format) counts as a miss and is loaded fresh.
+     */
+    private UserDetails fromCache(String cacheKey) {
+        try {
+            if (redisTemplate.opsForValue().get(cacheKey) instanceof Map<?, ?> m
+                    && m.get("userName") instanceof String name
+                    && m.get("passwordHash") instanceof String hash
+                    && m.get("role") instanceof String role) {
+                return org.springframework.security.core.userdetails.User.builder()
+                    .username(name).password(hash).authorities(role).build();
+            }
+        } catch (RuntimeException e) {
+            // Treated as a miss
+        }
+        return null;
     }
 
     /**

@@ -879,7 +879,7 @@ class SellingServiceTest {
         after.setShares(List.of(share("s1", 1424, "tr_1")));
         when(stripe.chargeOf("pi_1")).thenReturn("ch_1");
         when(stripe.transferShare(any(), any(), any(), any(), anyLong(), any(), any())).thenReturn("tr_1");
-        when(purchases.findById("pur_1")).thenReturn(Optional.of(before), Optional.of(after));
+        when(purchases.findById("pur_1")).thenReturn(Optional.of(before)).thenReturn(Optional.of(after));
         when(purchases.byPaymentIntent("pi_1")).thenReturn(List.of(after));
         selling.payDueShares(PAID_AT);
         verify(stripe).reverseTransfer("tr_1");

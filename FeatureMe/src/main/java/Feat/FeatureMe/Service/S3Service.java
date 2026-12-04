@@ -42,10 +42,9 @@ public class S3Service
 	private final String bucketName = "featuremellc";
     private final String region = "us-east-2";
 	/**
-	 * Uploads a file to the S3 bucket synchronously (for backward compatibility).
-	 * @deprecated Use uploadFileAsync for better performance
+	 * Uploads a file to the S3 bucket and waits for it to finish. Returns the public URL.
+	 * (uploadFileAsync does the same without waiting.)
 	 */
-	@Deprecated
 	public String uploadFile(String keyName, String filePath)
 	{
 		// Detect content type from file extension

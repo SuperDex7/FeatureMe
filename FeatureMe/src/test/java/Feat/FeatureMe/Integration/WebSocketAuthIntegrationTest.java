@@ -32,7 +32,7 @@ import org.springframework.boot.websocket.autoconfigure.servlet.WebSocketMessagi
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
-import org.springframework.messaging.converter.MappingJackson2MessageConverter;
+import org.springframework.messaging.converter.JacksonJsonMessageConverter;
 import org.springframework.messaging.simp.stomp.StompFrameHandler;
 import org.springframework.messaging.simp.stomp.StompHeaders;
 import org.springframework.messaging.simp.stomp.StompSession;
@@ -44,7 +44,6 @@ import org.springframework.web.socket.messaging.WebSocketStompClient;
 import org.springframework.web.socket.sockjs.client.SockJsClient;
 import org.springframework.web.socket.sockjs.client.WebSocketTransport;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 
 import Feat.FeatureMe.Controller.ChatController;
 import Feat.FeatureMe.Entity.ChatMessage;
@@ -105,9 +104,8 @@ class WebSocketAuthIntegrationTest {
 
         stompClient = new WebSocketStompClient(
             new SockJsClient(List.of(new WebSocketTransport(new StandardWebSocketClient()))));
-        MappingJackson2MessageConverter converter = new MappingJackson2MessageConverter();
-        converter.setObjectMapper(new ObjectMapper().findAndRegisterModules());
-        stompClient.setMessageConverter(converter);
+        // Jackson 3 handles dates (Instant etc.) without registering modules
+        stompClient.setMessageConverter(new JacksonJsonMessageConverter());
     }
 
     @AfterEach

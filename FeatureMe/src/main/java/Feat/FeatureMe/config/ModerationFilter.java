@@ -4,7 +4,7 @@ import java.io.IOException;
 import java.time.Instant;
 
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.lang.NonNull;
+import org.jspecify.annotations.NonNull;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
