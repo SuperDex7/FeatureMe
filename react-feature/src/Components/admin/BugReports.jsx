@@ -37,6 +37,11 @@ function BugReportItem({ report, onClosed }) {
         <span className="fm-pill">{report.platform === "ios" ? "iPhone app" : "Website"}</span>
       </div>
       <p className="fm-admin__details" style={{ whiteSpace: "pre-wrap" }}>{report.description}</p>
+      {report.screenshotUrl && (
+        <a className="fm-admin__screenshot" href={report.screenshotUrl} target="_blank" rel="noreferrer" title="Open the screenshot full size">
+          <img src={report.screenshotUrl} alt={`Screenshot from ${who}`} loading="lazy" />
+        </a>
+      )}
       {(report.device || report.appVersion) && (
         <p className="fm-sales__muted">{[report.appVersion && `Version ${report.appVersion}`, report.device].filter(Boolean).join(" · ")}</p>
       )}

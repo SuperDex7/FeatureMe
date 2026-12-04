@@ -217,3 +217,13 @@
   padding-left: var(--fm-space-2);
   border-left: 3px solid var(--fm-danger);
 }
+
+/* Bug report screenshot (a link that expires after 15 minutes; reload the page for a fresh one) */
+.fm-admin__screenshot img {
+  display: block;
+  max-width: min(100%, 360px);
+  max-height: 320px;
+  border: 1px solid var(--fm-border);
+  border-radius: var(--fm-radius-md);
+  object-fit: contain;
+}
