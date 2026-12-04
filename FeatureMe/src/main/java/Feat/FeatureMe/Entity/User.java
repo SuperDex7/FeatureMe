@@ -54,7 +54,9 @@ public class User implements UserDetails{
     private String appleId;
     private String appleRefreshToken; // only for revoking the link when the account is deleted
     private String appleClientId; // which FeatureMe sign-in it came from: the app's bundle id or the website's Services ID
-    // Made with Sign in with Apple and no password chosen yet (the stored one is random)
+    // Sign in with Google (see GoogleSignInService): Google's permanent id for this person
+    private String googleId;
+    // Made with Sign in with Apple or Google and no password chosen yet (the stored one is random)
     private boolean noPassword;
 
     // Selling (Stripe Connect Express account that receives sale payouts)
@@ -422,4 +424,6 @@ public class User implements UserDetails{
     public void setAppleClientId(String appleClientId) { this.appleClientId = appleClientId; }
     public boolean isNoPassword() { return noPassword; }
     public void setNoPassword(boolean noPassword) { this.noPassword = noPassword; }
+    public String getGoogleId() { return googleId; }
+    public void setGoogleId(String googleId) { this.googleId = googleId; }
 }

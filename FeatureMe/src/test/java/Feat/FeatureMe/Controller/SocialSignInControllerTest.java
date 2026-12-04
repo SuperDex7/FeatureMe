@@ -31,34 +31,41 @@ import org.springframework.security.core.context.SecurityContextHolder;
 
 import Feat.FeatureMe.Entity.User;
 import Feat.FeatureMe.Service.AppleSignInService;
+import Feat.FeatureMe.Service.GoogleSignInService;
 import Feat.FeatureMe.Service.JwtService;
 import Feat.FeatureMe.Service.SaleException;
 import Feat.FeatureMe.Service.UserService;
 
-@DisplayName("Sign in with Apple: accounts")
-class AppleSignInControllerTest {
+@DisplayName("Sign in with Apple and Google: accounts")
+class SocialSignInControllerTest {
 
     private AppleSignInService apple;
+    private GoogleSignInService google;
     private UserService users;
     private JwtService jwt;
     private MongoTemplate mongo;
-    private AppleSignInController controller;
+    private SocialSignInController controller;
     private MockHttpServletResponse response;
 
-    private static final AppleSignInService.Identity JANE =
+    private static final AppleSignInService.Identity JANE_APPLE =
         new AppleSignInService.Identity("apple-1", "jane@example.com", true, false, "com.featureme.app");
+    private static final GoogleSignInService.Identity JANE_GOOGLE =
+        new GoogleSignInService.Identity("google-1", "jane@example.com", true, "ios-client");
 
     @BeforeEach
     void setUp() {
         apple = mock(AppleSignInService.class);
+        google = mock(GoogleSignInService.class);
         users = mock(UserService.class);
         jwt = mock(JwtService.class);
         mongo = mock(MongoTemplate.class);
-        controller = new AppleSignInController(apple, users, jwt, mongo);
+        controller = new SocialSignInController(apple, google, users, jwt, mongo);
         response = new MockHttpServletResponse();
-        when(apple.verify("good")).thenReturn(JANE);
+        when(apple.verify("good")).thenReturn(JANE_APPLE);
+        when(google.verify("good")).thenReturn(JANE_GOOGLE);
         when(jwt.generateToken(anyString(), any(), anyString())).thenReturn("jwt");
         when(users.findByAppleId(anyString())).thenReturn(Optional.empty());
+        when(users.findByGoogleId(anyString())).thenReturn(Optional.empty());
         when(users.findByUsernameOrEmail(anyString())).thenReturn(Optional.empty());
     }
 
@@ -87,57 +94,72 @@ class AppleSignInControllerTest {
         when(users.findByUsernameOrEmail(u.getEmail())).thenReturn(Optional.of(u));
     }
 
-    @Test
-    @DisplayName("an account linked to that Apple ID is logged in, with the same token and cookie as a password login")
-    void linkedLogsIn() {
-        when(users.findByAppleId("apple-1")).thenReturn(Optional.of(user("u1", "jane", "jane@example.com")));
-        Map<String, Object> result = body(controller.signIn(Map.of("identityToken", "good"), response));
-        assertThat(result).containsEntry("status", "logged-in").containsEntry("token", "jwt").containsEntry("username", "jane");
-        assertThat(response.getHeader("Set-Cookie")).contains("sessionToken=jwt");
+    private Document pendingFor(String provider, String providerId) {
+        return new Document("_id", "t1").append("provider", provider).append("providerId", providerId)
+            .append("email", "jane@example.com").append("expireAt", Date.from(Instant.now().plusSeconds(600)));
     }
 
     @Test
-    @DisplayName("an existing account with the same email gets Apple linked, then logs in")
+    @DisplayName("an account linked to that Apple ID or Google account is logged in, with the same token and cookie as a password login")
+    void linkedLogsIn() {
+        when(users.findByAppleId("apple-1")).thenReturn(Optional.of(user("u1", "jane", "jane@example.com")));
+        Map<String, Object> result = body(controller.apple(Map.of("identityToken", "good"), response));
+        assertThat(result).containsEntry("status", "logged-in").containsEntry("token", "jwt").containsEntry("username", "jane");
+        assertThat(response.getHeader("Set-Cookie")).contains("sessionToken=jwt");
+
+        when(users.findByGoogleId("google-1")).thenReturn(Optional.of(user("u1", "jane", "jane@example.com")));
+        assertThat(body(controller.google(Map.of("idToken", "good"), new MockHttpServletResponse())))
+            .containsEntry("status", "logged-in");
+    }
+
+    @Test
+    @DisplayName("an existing account with the same email gets Apple or Google linked, then logs in")
     void sameEmailLinks() {
         User jane = user("u1", "jane", "jane@example.com");
         when(users.findByUsernameOrEmail("jane@example.com")).thenReturn(Optional.of(jane));
         when(apple.refreshToken("code", "com.featureme.app")).thenReturn("refresh");
-        Map<String, Object> result = body(controller.signIn(Map.of("identityToken", "good", "authorizationCode", "code"), response));
-        assertThat(result).containsEntry("status", "logged-in");
+        assertThat(body(controller.apple(Map.of("identityToken", "good", "authorizationCode", "code"), response)))
+            .containsEntry("status", "logged-in");
         verify(users).linkApple("u1", "apple-1", "refresh", "com.featureme.app");
+
+        assertThat(body(controller.google(Map.of("idToken", "good"), new MockHttpServletResponse())))
+            .containsEntry("status", "logged-in");
+        verify(users).linkGoogle("u1", "google-1");
     }
 
     @Test
-    @DisplayName("an email Apple hasn't verified is never used to log into someone's account")
+    @DisplayName("an email that isn't confirmed is never used to log into someone's account")
     void unverifiedEmailNotLinked() {
-        when(apple.verify("unverified")).thenReturn(new AppleSignInService.Identity("apple-2", "jane@example.com", false, false, "com.featureme.app"));
+        when(google.verify("unverified")).thenReturn(new GoogleSignInService.Identity("google-2", "jane@example.com", false, "ios-client"));
         when(users.findByUsernameOrEmail("jane@example.com")).thenReturn(Optional.of(user("u1", "jane", "jane@example.com")));
-        Map<String, Object> result = body(controller.signIn(Map.of("identityToken", "unverified"), response));
-        assertThat(result).containsEntry("status", "choose-username");
-        verify(users, never()).linkApple(any(), any(), any(), any());
+        assertThat(body(controller.google(Map.of("idToken", "unverified"), response))).containsEntry("status", "choose-username");
+        verify(users, never()).linkGoogle(any(), any());
         assertThat(response.getHeader("Set-Cookie")).isNull();
     }
 
     @Test
-    @DisplayName("someone new picks a username, then the account is made without a password and logged in")
-    void newAccount() {
-        Map<String, Object> first = body(controller.signIn(
-            Map.of("identityToken", "good", "firstName", "Jane", "lastName", "Doe"), response));
+    @DisplayName("someone new with Apple picks a username, then the account is made without a password and logged in")
+    void newAppleAccount() {
+        when(apple.refreshToken("code", "com.featureme.app")).thenReturn("refresh");
+        Map<String, Object> first = body(controller.apple(
+            Map.of("identityToken", "good", "authorizationCode", "code", "firstName", "Jane", "lastName", "Doe"), response));
         assertThat(first).containsEntry("status", "choose-username").containsEntry("suggestedUserName", "janedoe");
         ArgumentCaptor<Document> pending = ArgumentCaptor.forClass(Document.class);
-        verify(mongo).insert(pending.capture(), eq(AppleSignInController.SIGNUPS));
+        verify(mongo).insert(pending.capture(), eq(SocialSignInController.SIGNUPS));
         String ticket = (String) first.get("ticket");
         assertThat(pending.getValue().getString("_id")).isEqualTo(ticket);
 
-        when(mongo.findById(ticket, Document.class, AppleSignInController.SIGNUPS)).thenReturn(pending.getValue());
+        when(mongo.findById(ticket, Document.class, SocialSignInController.SIGNUPS)).thenReturn(pending.getValue());
         when(users.unusablePassword()).thenReturn("random-hash");
         when(users.createUserWithEncodedPassword(any(User.class))).thenAnswer(call -> call.getArgument(0));
-        Map<String, Object> made = body(controller.create(Map.of("ticket", ticket, "userName", "jane.doe"), response));
-        assertThat(made).containsEntry("status", "logged-in").containsEntry("username", "jane.doe");
+        assertThat(body(controller.create(Map.of("ticket", ticket, "userName", "jane.doe"), response)))
+            .containsEntry("status", "logged-in").containsEntry("username", "jane.doe");
 
         ArgumentCaptor<User> saved = ArgumentCaptor.forClass(User.class);
         verify(users).createUserWithEncodedPassword(saved.capture());
         assertThat(saved.getValue().getAppleId()).isEqualTo("apple-1");
+        assertThat(saved.getValue().getAppleRefreshToken()).isEqualTo("refresh");
+        assertThat(saved.getValue().getGoogleId()).isNull();
         assertThat(saved.getValue().getEmail()).isEqualTo("jane@example.com");
         assertThat(saved.getValue().isNoPassword()).isTrue();
         assertThat(saved.getValue().getPassword()).isEqualTo("random-hash");
@@ -145,11 +167,23 @@ class AppleSignInControllerTest {
     }
 
     @Test
+    @DisplayName("someone new with Google gets an account linked to Google")
+    void newGoogleAccount() {
+        when(mongo.findById("t1", Document.class, SocialSignInController.SIGNUPS)).thenReturn(pendingFor("GOOGLE", "google-1"));
+        when(users.unusablePassword()).thenReturn("random-hash");
+        when(users.createUserWithEncodedPassword(any(User.class))).thenAnswer(call -> call.getArgument(0));
+        controller.create(Map.of("ticket", "t1", "userName", "jane"), response);
+        ArgumentCaptor<User> saved = ArgumentCaptor.forClass(User.class);
+        verify(users).createUserWithEncodedPassword(saved.capture());
+        assertThat(saved.getValue().getGoogleId()).isEqualTo("google-1");
+        assertThat(saved.getValue().getAppleId()).isNull();
+        assertThat(saved.getValue().isNoPassword()).isTrue();
+    }
+
+    @Test
     @DisplayName("bad usernames, taken usernames and expired tickets are refused")
     void createRefused() {
-        Document pending = new Document("_id", "t1").append("appleId", "apple-1").append("email", "jane@example.com")
-            .append("expireAt", Date.from(Instant.now().plusSeconds(600)));
-        when(mongo.findById("t1", Document.class, AppleSignInController.SIGNUPS)).thenReturn(pending);
+        when(mongo.findById("t1", Document.class, SocialSignInController.SIGNUPS)).thenReturn(pendingFor("APPLE", "apple-1"));
         assertThatThrownBy(() -> controller.create(Map.of("ticket", "t1", "userName", "a b"), response))
             .isInstanceOf(SaleException.class);
         when(users.existsByUserName("taken")).thenReturn(true);
@@ -161,28 +195,35 @@ class AppleSignInControllerTest {
     }
 
     @Test
-    @DisplayName("banned accounts can't sign in with Apple either")
+    @DisplayName("banned accounts can't sign in with Apple or Google either")
     void banned() {
         User jane = user("u1", "jane", "jane@example.com");
         jane.setRole("BANNED");
         when(users.findByAppleId("apple-1")).thenReturn(Optional.of(jane));
-        assertThatThrownBy(() -> controller.signIn(Map.of("identityToken", "good"), response))
+        when(users.findByGoogleId("google-1")).thenReturn(Optional.of(jane));
+        assertThatThrownBy(() -> controller.apple(Map.of("identityToken", "good"), response))
+            .extracting(e -> ((SaleException) e).status()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThatThrownBy(() -> controller.google(Map.of("idToken", "good"), response))
             .extracting(e -> ((SaleException) e).status()).isEqualTo(HttpStatus.FORBIDDEN);
         verify(jwt, never()).generateToken(any(), any(), any());
     }
 
     @Test
-    @DisplayName("linking: an Apple ID used by another account is refused")
+    @DisplayName("linking: an Apple or Google account used by another FeatureMe account is refused")
     void linkTaken() {
         loggedInAs(user("u1", "jane", "jane@example.com"));
         when(users.findByAppleId("apple-1")).thenReturn(Optional.of(user("u2", "other", "other@example.com")));
-        assertThatThrownBy(() -> controller.link(Map.of("identityToken", "good")))
+        when(users.findByGoogleId("google-1")).thenReturn(Optional.of(user("u2", "other", "other@example.com")));
+        assertThatThrownBy(() -> controller.linkApple(Map.of("identityToken", "good")))
+            .extracting(e -> ((SaleException) e).status()).isEqualTo(HttpStatus.CONFLICT);
+        assertThatThrownBy(() -> controller.linkGoogle(Map.of("idToken", "good")))
             .extracting(e -> ((SaleException) e).status()).isEqualTo(HttpStatus.CONFLICT);
         verify(users, never()).linkApple(any(), any(), any(), any());
+        verify(users, never()).linkGoogle(any(), any());
     }
 
     @Test
-    @DisplayName("unlinking needs a password first, so nobody locks themselves out; then Apple is told")
+    @DisplayName("you can't remove your last way in; with Google still linked, Apple can go (and Apple is told)")
     void unlink() {
         User jane = user("u1", "jane", "jane@example.com");
         jane.setAppleId("apple-1");
@@ -190,21 +231,27 @@ class AppleSignInControllerTest {
         jane.setAppleClientId("com.featureme.app");
         jane.setNoPassword(true);
         loggedInAs(jane);
-        assertThatThrownBy(() -> controller.unlink()).isInstanceOf(SaleException.class);
-        assertThat(controller.methods()).containsEntry("apple", true).containsEntry("password", false);
+        assertThatThrownBy(() -> controller.unlinkApple()).isInstanceOf(SaleException.class);
+        assertThat(controller.methods()).containsEntry("apple", true).containsEntry("google", false).containsEntry("password", false);
 
-        jane.setNoPassword(false);
-        controller.unlink();
+        jane.setGoogleId("google-1");
+        controller.unlinkApple();
         verify(apple).revoke("refresh", "com.featureme.app");
         verify(users).unlinkApple("u1");
+        // Google is now the only way in
+        assertThatThrownBy(() -> controller.unlinkGoogle()).isInstanceOf(SaleException.class);
+
+        jane.setNoPassword(false);
+        assertThat(controller.unlinkGoogle()).containsEntry("google", false).containsEntry("password", true);
+        verify(users).unlinkGoogle("u1");
     }
 
     @Test
     @DisplayName("username suggestions come from the name, or a real email, never a hidden one")
     void suggestions() {
-        assertThat(AppleSignInController.suggestUserName("Jane", "Doe", null)).isEqualTo("janedoe");
-        assertThat(AppleSignInController.suggestUserName(null, null, "beats.by.j@gmail.com")).isEqualTo("beats.by.j");
-        assertThat(AppleSignInController.suggestUserName(null, null, "x1y2@privaterelay.appleid.com")).isEmpty();
-        assertThat(AppleSignInController.suggestUserName("Zé", null, null)).isEmpty();
+        assertThat(SocialSignInController.suggestUserName("Jane", "Doe", null)).isEqualTo("janedoe");
+        assertThat(SocialSignInController.suggestUserName(null, null, "beats.by.j@gmail.com")).isEqualTo("beats.by.j");
+        assertThat(SocialSignInController.suggestUserName(null, null, "x1y2@privaterelay.appleid.com")).isEmpty();
+        assertThat(SocialSignInController.suggestUserName("Zé", null, null)).isEmpty();
     }
 }

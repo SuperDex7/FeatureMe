@@ -1,6 +1,5 @@
 package Feat.FeatureMe.Service;
 
-import java.math.BigInteger;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -10,15 +9,12 @@ import java.nio.charset.StandardCharsets;
 import java.security.Key;
 import java.security.KeyFactory;
 import java.security.PrivateKey;
-import java.security.PublicKey;
 import java.security.spec.PKCS8EncodedKeySpec;
-import java.security.spec.RSAPublicKeySpec;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Date;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,7 +25,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import io.jsonwebtoken.Claims;
@@ -61,8 +56,6 @@ public class AppleSignInService {
     private static final URI KEYS = URI.create("https://appleid.apple.com/auth/keys");
     private static final URI TOKEN = URI.create("https://appleid.apple.com/auth/token");
     private static final URI REVOKE = URI.create("https://appleid.apple.com/auth/revoke");
-    private static final Duration KEYS_KEPT = Duration.ofHours(12);
-    private static final Duration KEYS_REFETCH_GAP = Duration.ofMinutes(1);
 
     /** Who Apple says this is */
     public record Identity(String appleId, String email, boolean emailVerified, boolean privateEmail, String clientId) { }
@@ -75,8 +68,7 @@ public class AppleSignInService {
     private final HttpClient http;
     private final ObjectMapper json = new ObjectMapper();
 
-    private volatile Map<String, PublicKey> appleKeys = Map.of();
-    private volatile Instant keysFetchedAt = Instant.EPOCH;
+    private final SigningKeys appleKeys;
 
     @Autowired
     public AppleSignInService(
@@ -99,6 +91,7 @@ public class AppleSignInService {
         // Accept the .p8 file's contents as is, or with \n written out (one-line env vars)
         this.privateKey = trim(privateKey).replace("\\n", "\n");
         this.http = http;
+        this.appleKeys = new SigningKeys(KEYS, "Apple", http);
     }
 
     private static String trim(String s) {
@@ -132,7 +125,7 @@ public class AppleSignInService {
                 .setSigningKeyResolver(new SigningKeyResolverAdapter() {
                     @Override
                     public Key resolveSigningKey(@SuppressWarnings("rawtypes") JwsHeader header, Claims body) {
-                        return appleKey(header.getKeyId());
+                        return appleKeys.key(header.getKeyId());
                     }
                 })
                 .build()
@@ -159,49 +152,6 @@ public class AppleSignInService {
     /** Apple sends these as true or "true" */
     private static boolean isTrue(Object value) {
         return Boolean.TRUE.equals(value) || "true".equals(value);
-    }
-
-    /** Apple's public key with this id; Apple rotates them, so an unknown id refetches the list */
-    PublicKey appleKey(String kid) {
-        PublicKey key = appleKeys.get(kid);
-        Instant now = Instant.now();
-        boolean stale = keysFetchedAt.plus(KEYS_KEPT).isBefore(now);
-        boolean mayRefetch = keysFetchedAt.plus(KEYS_REFETCH_GAP).isBefore(now);
-        if ((key == null || stale) && mayRefetch) {
-            synchronized (this) {
-                if (keysFetchedAt.plus(KEYS_REFETCH_GAP).isBefore(Instant.now())) {
-                    try {
-                        appleKeys = fetchKeys();
-                        keysFetchedAt = Instant.now();
-                    } catch (Exception e) {
-                        System.err.println("Couldn't fetch Apple's sign-in keys: " + e.getMessage());
-                    }
-                }
-            }
-            key = appleKeys.get(kid);
-        }
-        if (key == null) throw new SaleException(HttpStatus.SERVICE_UNAVAILABLE, "Couldn't reach Apple. Try again in a minute.");
-        return key;
-    }
-
-    private Map<String, PublicKey> fetchKeys() throws Exception {
-        HttpResponse<String> response = http.send(HttpRequest.newBuilder(KEYS).timeout(Duration.ofSeconds(10)).GET().build(),
-            HttpResponse.BodyHandlers.ofString());
-        if (response.statusCode() / 100 != 2) throw new IllegalStateException("Apple returned " + response.statusCode());
-        return parseKeys(response.body());
-    }
-
-    /** Apple's JWKS: RSA keys as base64url modulus and exponent */
-    static Map<String, PublicKey> parseKeys(String jwks) throws Exception {
-        Map<String, PublicKey> keys = new HashMap<>();
-        KeyFactory rsa = KeyFactory.getInstance("RSA");
-        for (JsonNode k : new ObjectMapper().readTree(jwks).path("keys")) {
-            if (!"RSA".equals(k.path("kty").asText())) continue;
-            BigInteger n = new BigInteger(1, Base64.getUrlDecoder().decode(k.path("n").asText()));
-            BigInteger e = new BigInteger(1, Base64.getUrlDecoder().decode(k.path("e").asText()));
-            keys.put(k.path("kid").asText(), rsa.generatePublic(new RSAPublicKeySpec(n, e)));
-        }
-        return keys;
     }
 
     // ------------------------------------------------------------------

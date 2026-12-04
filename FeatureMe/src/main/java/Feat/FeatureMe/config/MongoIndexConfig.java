@@ -528,12 +528,14 @@ public class MongoIndexConfig implements CommandLineRunner {
         } catch (Exception e) {
             System.err.println("Error creating push_tokens indexes: " + e.getMessage());
         }
-        // Sign in with Apple: one account per Apple ID, and unfinished sign-ups expire
+        // Sign in with Apple / Google: one account per Apple or Google ID, and unfinished sign-ups expire
         try {
             mongoTemplate.indexOps("user").ensureIndex(
                 new Index().on("appleId", org.springframework.data.domain.Sort.Direction.ASC).unique().sparse().named("apple_id_idx"));
-            mongoTemplate.indexOps("apple_signups").ensureIndex(
-                new Index().on("expireAt", org.springframework.data.domain.Sort.Direction.ASC).expire(0).named("apple_signups_ttl"));
+            mongoTemplate.indexOps("user").ensureIndex(
+                new Index().on("googleId", org.springframework.data.domain.Sort.Direction.ASC).unique().sparse().named("google_id_idx"));
+            mongoTemplate.indexOps("social_signups").ensureIndex(
+                new Index().on("expireAt", org.springframework.data.domain.Sort.Direction.ASC).expire(0).named("social_signups_ttl"));
         } catch (Exception e) {
             System.err.println("Error creating Sign in with Apple indexes: " + e.getMessage());
         }

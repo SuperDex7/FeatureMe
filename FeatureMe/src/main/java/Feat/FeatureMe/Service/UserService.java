@@ -127,14 +127,14 @@ public class UserService {
         return true;
     }
 
-    /** A password nobody knows, for accounts made with Sign in with Apple (they can set a real one later) */
+    /** A password nobody knows, for accounts made with Sign in with Apple or Google (they can set a real one later) */
     public String unusablePassword() {
         byte[] random = new byte[32];
         new java.security.SecureRandom().nextBytes(random);
         return passwordEncoder.encode(java.util.Base64.getEncoder().encodeToString(random));
     }
 
-    /** Saves a new account whose password is already encoded (Sign in with Apple) */
+    /** Saves a new account whose password is already encoded (Sign in with Apple or Google) */
     public User createUserWithEncodedPassword(User user) {
         if (userRepository.existsByUserName(user.getUserName())) {
             throw new IllegalArgumentException("User already exists with this username");
@@ -157,6 +157,18 @@ public class UserService {
 
     public void unlinkApple(String userId) {
         userRepository.unlinkApple(userId);
+    }
+
+    public Optional<User> findByGoogleId(String googleId) {
+        return googleId == null ? Optional.empty() : userRepository.findByGoogleId(googleId);
+    }
+
+    public void linkGoogle(String userId, String googleId) {
+        userRepository.linkGoogle(userId, googleId);
+    }
+
+    public void unlinkGoogle(String userId) {
+        userRepository.unlinkGoogle(userId);
     }
 
     /**

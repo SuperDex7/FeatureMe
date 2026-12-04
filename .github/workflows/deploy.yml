@@ -114,6 +114,8 @@ jobs:
               - APPLE_SIGNIN_TEAM_ID=${{ secrets.APPLE_SIGNIN_TEAM_ID }}
               - APPLE_SIGNIN_KEY_ID=${{ secrets.APPLE_SIGNIN_KEY_ID }}
               - APPLE_SIGNIN_PRIVATE_KEY=${{ secrets.APPLE_SIGNIN_PRIVATE_KEY }}
+              - GOOGLE_SIGNIN_IOS_CLIENT_ID=${{ secrets.GOOGLE_SIGNIN_IOS_CLIENT_ID }}
+              - GOOGLE_SIGNIN_WEB_CLIENT_ID=${{ secrets.GOOGLE_SIGNIN_WEB_CLIENT_ID }}
               - AWS_ACCESSKEYID=${{ secrets.AWS_ACCESSKEYID }}
               - AWS_SECRETACCESSKEY=${{ secrets.AWS_SECRETACCESSKEY }}
               - AWS_REGION=${{ env.AWS_REGION }}

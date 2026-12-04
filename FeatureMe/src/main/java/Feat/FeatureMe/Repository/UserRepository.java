@@ -31,6 +31,8 @@ public interface UserRepository extends MongoRepository<User, String> {
     Optional<User> findByAppleOriginalTransactionId(String appleOriginalTransactionId);
 
     Optional<User> findByAppleId(String appleId);
+
+    Optional<User> findByGoogleId(String googleId);
     
 
     // Single-field updates (saving a whole user undoes changes made meanwhile)
@@ -53,4 +55,12 @@ public interface UserRepository extends MongoRepository<User, String> {
     @Query("{ '_id': ?0 }")
     @Update("{ '$unset': { 'appleId': '', 'appleRefreshToken': '', 'appleClientId': '' } }")
     long unlinkApple(String id);
+
+    @Query("{ '_id': ?0 }")
+    @Update("{ '$set': { 'googleId': ?1 } }")
+    long linkGoogle(String id, String googleId);
+
+    @Query("{ '_id': ?0 }")
+    @Update("{ '$unset': { 'googleId': '' } }")
+    long unlinkGoogle(String id);
 }
