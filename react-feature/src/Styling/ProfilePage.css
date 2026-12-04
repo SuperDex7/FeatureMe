@@ -106,6 +106,8 @@
   align-items: flex-end;
   gap: var(--fm-space-4);
   margin-left: auto;
+  /* Same gap below the banner as the name, so a short profile's buttons don't touch it */
+  padding-top: var(--fm-space-4);
 }
 
 .fm-profile-hero__actions {
@@ -396,6 +398,8 @@ button.fm-profile-stats__item:focus-visible {
     align-items: flex-start;
     margin-left: 0;
     width: 100%;
+    /* Stacked under the name here, so the row gap already spaces it */
+    padding-top: 0;
   }
 
   .fm-profile__aside {

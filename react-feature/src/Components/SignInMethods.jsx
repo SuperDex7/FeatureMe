@@ -70,7 +70,7 @@ function SignInMethods({ onLoaded, refreshKey }) {
   const turnOff = async (provider) => {
     const other = provider === "apple" ? methods.google : methods.apple;
     if (!methods.password && !other) {
-      setMessage(`${NAME[provider]} is your only way to log in right now. Set a password below first.`);
+      setMessage(`${NAME[provider]} is your only way to log in right now. Set a password above first.`);
       return;
     }
     if (!window.confirm(`Stop signing in with ${NAME[provider]}? You can still log in the other ways you have set up.`)) return;
