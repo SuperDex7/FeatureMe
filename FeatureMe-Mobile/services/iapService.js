@@ -85,7 +85,15 @@ class IAPService {
       await Promise.race([connectionPromise, timeoutPromise]);
 
       // Load available products with timeout
-      const productsPromise = fetchProducts({ skus: productIds, type: 'subs' })
+      // StoreKit sometimes fails the first request with "Couldn't communicate with a
+      // helper application" (its background service was busy or restarting): try again once
+      const loadProducts = () => fetchProducts({ skus: productIds, type: 'subs' })
+        .catch(async (err) => {
+          if (err?.code !== 'query-product') throw err;
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+          return fetchProducts({ skus: productIds, type: 'subs' });
+        });
+      const productsPromise = loadProducts()
         // The screen reads the older field names
         .then((items) => (items || []).map((item) => ({
           ...item,

@@ -2,7 +2,7 @@
 // Android: Stripe checkout on featureme.co, as before.
 import React, { useEffect, useState } from 'react';
 import { Alert, AppState, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useCanGoBack, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Screen } from '../components/Chrome';
@@ -29,6 +29,7 @@ export default function Subscription() {
   const params = useLocalSearchParams();
   const { user: me } = useSession();
   const plus = me?.role === 'USERPLUS';
+  const canGoBack = useCanGoBack();
   const [cycle, setCycle] = useState('yearly');
   const [prices, setPrices] = useState(FALLBACK_PRICE);
   const [busy, setBusy] = useState(null); // 'buy' | 'restore' | 'cancel'
@@ -226,7 +227,7 @@ export default function Subscription() {
           {'  ·  '}
           <Text style={styles.link} onPress={openPrivacy} accessibilityRole="link">Privacy Policy</Text>
         </Text>
-        {!plus && !router.canGoBack() ? <Button title="Not now" variant="ghost" onPress={() => router.replace('/feed')} /> : null}
+        {!plus && !canGoBack ? <Button title="Not now" variant="ghost" onPress={() => router.replace('/feed')} /> : null}
       </ScrollView>
     </Screen>
   );
