@@ -20,7 +20,10 @@ public class RateLimitingService {
     private static final int GENERAL_API_LIMIT = 100; // requests per minute
     private static final int EMAIL_VERIFICATION_LIMIT = 3; // emails per hour
     private static final int FILE_UPLOAD_LIMIT = 10; // uploads per hour
-    private static final int LOGIN_ATTEMPT_LIMIT = 5; // attempts per 15 minutes
+    // Failed logins per IP: generous enough for people who mistype (a shared Wi-Fi shares
+    // the count), still far too slow for password guessing
+    static final int LOGIN_ATTEMPT_LIMIT = 10;
+    static final Duration LOGIN_WINDOW = Duration.ofMinutes(10);
 
     /**
      * Check if request is within rate limit for general API endpoints
@@ -51,7 +54,28 @@ public class RateLimitingService {
      */
     public boolean isLoginAttemptWithinLimit(String identifier) {
         String key = RATE_LIMIT_PREFIX + "login:" + identifier;
-        return checkRateLimit(key, LOGIN_ATTEMPT_LIMIT, Duration.ofMinutes(15));
+        return checkRateLimit(key, LOGIN_ATTEMPT_LIMIT, LOGIN_WINDOW);
+    }
+
+    /**
+     * Seconds until a blocked IP can try logging in again: when its oldest
+     * failed attempt in the window drops out.
+     */
+    public long loginRetryAfterSeconds(String identifier) {
+        String key = RATE_LIMIT_PREFIX + "login:" + identifier;
+        try {
+            var oldest = redisTemplate.opsForZSet().rangeWithScores(key, 0, 0);
+            if (oldest != null && !oldest.isEmpty()) {
+                Double score = oldest.iterator().next().getScore();
+                if (score != null) {
+                    long ms = score.longValue() + LOGIN_WINDOW.toMillis() - System.currentTimeMillis();
+                    return Math.max(1, (ms + 999) / 1000);
+                }
+            }
+        } catch (Exception e) {
+            // fall through to the full window
+        }
+        return LOGIN_WINDOW.toSeconds();
     }
 
     /**

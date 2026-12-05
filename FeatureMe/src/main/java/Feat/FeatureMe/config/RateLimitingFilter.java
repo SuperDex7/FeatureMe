@@ -58,6 +58,19 @@ public class RateLimitingFilter extends OncePerRequestFilter {
             response.setContentType("application/json");
             response.setCharacterEncoding("UTF-8");
             
+            if ("login".equals(rateLimitType)) {
+                // Say how long to wait, and that Forgot password isn't limited
+                long wait = rateLimitingService.loginRetryAfterSeconds(identifier);
+                if (wait <= 0) wait = 60;
+                long minutes = Math.max(1, (wait + 59) / 60);
+                String text = "Too many attempts. Try again in " + minutes + (minutes == 1 ? " minute" : " minutes")
+                    + ", or use Forgot password.";
+                response.setHeader("Retry-After", String.valueOf(wait));
+                response.getWriter().write(String.format(
+                    "{\"error\":\"%s\",\"type\":\"login\",\"retryAfter\":%d,\"message\":\"%s\"}", text, wait, text));
+                return;
+            }
+
             RateLimitingService.RateLimitInfo rateLimitInfo = rateLimitingService.getRateLimitInfo(identifier, requestURI);
             
             String errorResponse = String.format(

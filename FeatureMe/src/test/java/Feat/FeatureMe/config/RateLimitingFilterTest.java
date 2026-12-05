@@ -1,6 +1,7 @@
 package Feat.FeatureMe.config;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
@@ -81,6 +82,21 @@ class RateLimitingFilterTest {
         MockHttpServletResponse response = run(loginRequest(), 200);
 
         assertEquals(429, response.getStatus());
+    }
+
+    @Test
+    @DisplayName("a blocked login says how long to wait and points to Forgot password")
+    void blockedLoginSaysHowLongToWait() throws Exception {
+        when(rateLimitingService.isLoginAttemptWithinLimit(anyString())).thenReturn(false);
+        when(rateLimitingService.loginRetryAfterSeconds("203.0.113.7")).thenReturn(250L);
+
+        MockHttpServletResponse response = run(loginRequest(), 200);
+
+        assertEquals(429, response.getStatus());
+        assertEquals("250", response.getHeader("Retry-After"));
+        String body = response.getContentAsString();
+        assertTrue(body.contains("\"error\":\"Too many attempts. Try again in 5 minutes, or use Forgot password.\""), body);
+        assertTrue(body.contains("\"retryAfter\":250"), body);
     }
 
     @Test
