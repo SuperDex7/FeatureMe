@@ -58,6 +58,13 @@ public class Posts {
     // Keep totalDownloads as cached field for performance (will be calculated from PostDownload collection)
     private int totalDownloads = 0;
 
+    // Selling: the licences and private files (server-only, never from or to the client's JSON).
+    // price above is the cheapest licence in dollars, for display; music is the public preview.
+    @JsonIgnore
+    private SaleListing sale;
+    // How many licences have been bought (refunds take them back off)
+    private int salesCount = 0;
+
     public Posts() { }
 
     public Posts(String id, User author, String title, String description, List<String> features, double price, List<String> genre, String music, Instant time, int totalViews, boolean freeDownload) {
@@ -223,5 +230,39 @@ public class Posts {
 
     public void setFreeDownload(boolean freeDownload) {
         this.freeDownload = freeDownload;
+    }
+
+    public SaleListing getSale() {
+        return sale;
+    }
+
+    /** Sets the licences; the display price becomes the cheapest one */
+    @JsonIgnore
+    public void setSale(SaleListing sale) {
+        this.sale = sale;
+        this.price = sale == null ? 0 : sale.lowestPriceCents() / 100.0;
+    }
+
+    public int getSalesCount() {
+        return salesCount;
+    }
+
+    @JsonIgnore
+    public void setSalesCount(int salesCount) {
+        this.salesCount = salesCount;
+    }
+
+    /** Licences can be bought right now */
+    public boolean isForSale() {
+        return sale != null && sale.getMp3Key() != null && sale.lowestPriceCents() > 0 && !sale.soldExclusively()
+            && !sale.heldByFeatureMe();
+    }
+
+    /** FOR_SALE, SOLD_EXCLUSIVE, or null for a normal post */
+    public String saleStatus() {
+        if (sale == null || sale.getMp3Key() == null) return null;
+        if (sale.soldExclusively()) return "SOLD_EXCLUSIVE";
+        if (sale.heldByFeatureMe()) return null; // taken off sale by FeatureMe: shown as a normal post
+        return sale.lowestPriceCents() > 0 ? "FOR_SALE" : null;
     }
 }

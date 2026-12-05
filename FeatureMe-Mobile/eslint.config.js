@@ -7,4 +7,8 @@ module.exports = defineConfig([
   {
     ignores: ['dist/*'],
   },
+  {
+    // Apostrophes are fine in React Native <Text>; this rule is for HTML
+    rules: { 'react/no-unescaped-entities': 'off' },
+  },
 ]);

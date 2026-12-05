@@ -23,6 +23,11 @@ public interface PostsRepository extends MongoRepository<Posts, String> {
     // Removed: Can't sort by likes since they're now in separate collection
     // Use PostLikeService to get like counts and sort in service layer
     List<Posts> findAllByFeatures(String features);
+
+    /** Posts waiting for this person to accept or decline being featured */
+    List<Posts> findByPendingFeatures(String userName);
+
+    long countByPendingFeatures(String userName);
     Page<Posts> findAllByOrderByTimeDesc(Pageable pageable);
     Page<Posts> findAllById(Pageable pageable);
     Page<Posts> findAllByIdIn(List<String> ids, Pageable pageable);
@@ -86,6 +91,11 @@ public interface PostsRepository extends MongoRepository<Posts, String> {
     @Query("{ 'features': ?0 }")
     @Update("{ $pull: { 'features': ?0 } }")
     void removeUserFromAllPostsFeatures(String userName);
+
+    // A deleted account can't be paid, so its share goes back to the author
+    @Query("{ 'sale.splits.userId': ?0 }")
+    @Update("{ $pull: { 'sale.splits': { 'userId': ?0 } } }")
+    void removeUserFromAllSplits(String userId);
     
 }
 

@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 @Service
@@ -19,8 +20,11 @@ public class PostLikeService {
     
     private final PostLikeRepository postLikeRepository;
     private final UserRepository userRepository;
+    private final org.springframework.data.mongodb.core.MongoTemplate mongoTemplate;
     
-    public PostLikeService(PostLikeRepository postLikeRepository, UserRepository userRepository) {
+    public PostLikeService(PostLikeRepository postLikeRepository, UserRepository userRepository,
+            org.springframework.data.mongodb.core.MongoTemplate mongoTemplate) {
+        this.mongoTemplate = mongoTemplate;
         this.postLikeRepository = postLikeRepository;
         this.userRepository = userRepository;
     }
@@ -91,7 +95,8 @@ public class PostLikeService {
         Pageable pageable = PageRequest.of(page, size);
         Page<PostLike> likesPage = postLikeRepository.findByPostIdOrderByLikedAtDesc(postId, pageable);
         
-        return likesPage.map(this::convertToLikesDTO);
+        Map<String, String> pics = profilePicsFor(likesPage.getContent());
+        return likesPage.map(item -> convertToLikesDTO(item, pics));
     }
     
     /**
@@ -120,13 +125,19 @@ public class PostLikeService {
     /**
      * Get recent likes for a post (for post DTOs)
      */
+    /** A user's likes, most recent first */
+    public Page<PostLike> getLikesByUser(String userName, int page, int size) {
+        return postLikeRepository.findByUserNameOrderByLikedAtDesc(userName, PageRequest.of(page, size));
+    }
+
     public List<LikesDTO> getRecentLikes(String postId, int limit) {
         Pageable pageable = PageRequest.of(0, limit);
         Page<PostLike> likesPage = postLikeRepository.findByPostIdOrderByLikedAtDesc(postId, pageable);
         
+        Map<String, String> pics = profilePicsFor(likesPage.getContent());
         return likesPage.getContent()
                 .stream()
-                .map(this::convertToLikesDTO)
+                .map(item -> convertToLikesDTO(item, pics))
                 .collect(Collectors.toList());
     }
     
@@ -144,23 +155,31 @@ public class PostLikeService {
         Pageable pageable = PageRequest.of(page, size);
         Page<PostLike> likesPage = postLikeRepository.findByUserNameOrderByLikedAtDesc(userName, pageable);
         
-        return likesPage.map(this::convertToLikesDTO);
+        Map<String, String> pics = profilePicsFor(likesPage.getContent());
+        return likesPage.map(item -> convertToLikesDTO(item, pics));
     }
     
     /**
      * Convert PostLike entity to LikesDTO
      */
-    private LikesDTO convertToLikesDTO(PostLike postLike) {
-        // Fetch current profile picture from User entity
-        String profilePic = userRepository.findByUserName(postLike.getUserName())
-            .map(User::getProfilePic)
-            .orElse(null); // Fallback to null if user not found
-        
+    private LikesDTO convertToLikesDTO(PostLike postLike, Map<String, String> pics) {
         return new LikesDTO(
             postLike.getUserName(),
-            profilePic,
+            pics.get(postLike.getUserName()),
             postLike.getLikedAt()
         );
+    }
+
+    /** Everyone's current profile picture in one query, instead of one per item */
+    private Map<String, String> profilePicsFor(java.util.Collection<PostLike> items) {
+        List<String> names = items.stream().map(PostLike::getUserName).filter(java.util.Objects::nonNull).distinct().toList();
+        Map<String, String> pics = new java.util.HashMap<>();
+        if (!names.isEmpty()) {
+            for (User user : userRepository.findByUserNameIn(names)) {
+                pics.put(user.getUserName(), user.getProfilePic());
+            }
+        }
+        return pics;
     }
     
     /**
@@ -185,5 +204,35 @@ public class PostLikeService {
         public long getTotalLikes() { 
             return totalLikes; 
         }
+    }
+
+    /**
+     * The newest likes on each of these posts, at most limit each, in one
+     * query (plus one for everyone's pictures) instead of two per post.
+     */
+    public Map<String, List<LikesDTO>> recentLikes(List<String> postIds, int limit) {
+        Map<String, List<LikesDTO>> result = new java.util.HashMap<>();
+        if (postIds.isEmpty()) return result;
+        List<org.bson.Document> pipeline = List.of(
+            new org.bson.Document("$match", new org.bson.Document("postId", new org.bson.Document("$in", postIds))),
+            new org.bson.Document("$group", new org.bson.Document("_id", "$postId").append("recent",
+                new org.bson.Document("$topN", new org.bson.Document("n", limit)
+                    .append("sortBy", new org.bson.Document("likedAt", -1))
+                    .append("output", new org.bson.Document("userName", "$userName").append("likedAt", "$likedAt"))))));
+        Map<String, List<org.bson.Document>> byPost = new java.util.HashMap<>();
+        java.util.Set<String> names = new java.util.HashSet<>();
+        for (org.bson.Document group : mongoTemplate.getCollection("post_likes").aggregate(pipeline)) {
+            List<org.bson.Document> recent = group.getList("recent", org.bson.Document.class);
+            byPost.put(String.valueOf(group.get("_id")), recent);
+            recent.forEach(d -> { if (d.getString("userName") != null) names.add(d.getString("userName")); });
+        }
+        Map<String, String> pics = ProfilePics.of(mongoTemplate, names);
+        byPost.forEach((postId, recent) -> result.put(postId,
+            recent.stream().map(d -> new LikesDTO(d.getString("userName"), pics.get(d.getString("userName")), toInstant(d.get("likedAt")))).collect(Collectors.toList())));
+        return result;
+    }
+
+    private static Instant toInstant(Object value) {
+        return value instanceof java.util.Date date ? date.toInstant() : (Instant) value;
     }
 }

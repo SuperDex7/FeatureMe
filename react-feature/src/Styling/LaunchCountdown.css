@@ -1,0 +1,121 @@
+/* Before launch: the countdown everyone but admins sees */
+.fm-launch {
+  position: relative;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--fm-space-4);
+  padding: var(--fm-space-6) var(--fm-space-4);
+  text-align: center;
+  overflow: hidden;
+  background: var(--fm-bg);
+  color: var(--fm-text);
+}
+
+.fm-launch__glow {
+  position: absolute;
+  inset: auto;
+  width: min(720px, 120vw);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(139, 92, 246, 0.22), transparent 65%);
+  pointer-events: none;
+}
+
+.fm-launch > :not(.fm-launch__glow) {
+  position: relative;
+}
+
+.fm-launch__logo {
+  height: 44px;
+  width: auto;
+}
+
+.fm-launch__eyebrow {
+  margin: 0;
+  color: var(--fm-muted);
+}
+
+.fm-launch__title {
+  margin: 0;
+  font-family: var(--fm-font-display, inherit);
+  font-size: clamp(2rem, 6vw, 3.25rem);
+  line-height: 1.1;
+}
+
+.fm-launch__clock {
+  display: flex;
+  gap: var(--fm-space-3);
+  margin: var(--fm-space-2) 0;
+}
+
+.fm-launch__unit {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: clamp(64px, 19vw, 104px);
+  padding: var(--fm-space-3) var(--fm-space-2);
+  border: 1px solid var(--fm-border-strong, var(--fm-border));
+  border-radius: var(--fm-radius-lg);
+  background: var(--fm-surface-2);
+}
+
+.fm-launch__num {
+  font-family: var(--fm-font-display, inherit);
+  font-size: clamp(1.75rem, 7vw, 3rem);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.fm-launch__label {
+  font-size: 0.8rem;
+  color: var(--fm-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.fm-launch__when {
+  margin: 0;
+  color: var(--fm-muted);
+}
+
+.fm-launch__login {
+  margin-top: var(--fm-space-4);
+  color: var(--fm-muted);
+  font-size: 0.9rem;
+}
+
+.fm-launch__login:hover {
+  color: var(--fm-text);
+}
+
+@media (max-width: 420px) {
+  .fm-launch__clock {
+    gap: var(--fm-space-2);
+  }
+}
+
+.fm-launch__cta {
+  margin-top: var(--fm-space-2);
+  min-height: 48px;
+  padding-inline: var(--fm-space-6);
+  font-size: 1rem;
+}
+
+.fm-launch__login {
+  margin-top: var(--fm-space-2);
+}
+
+.fm-launch__badge {
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(143, 126, 245, 0.14);
+  color: var(--fm-accent-text, var(--fm-accent));
+  font-weight: 600;
+  font-size: 0.85rem;
+}

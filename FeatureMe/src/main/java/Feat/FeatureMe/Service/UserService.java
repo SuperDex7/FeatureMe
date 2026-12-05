@@ -35,6 +35,7 @@ import Feat.FeatureMe.Dto.UserPostsDTO;
 public class UserService {
 
     private final UserRepository userRepository;
+    private final NotificationService notificationService;
     private final UserRelationService userRelationService;
     private final PostsRepository postsRepository;
     private final DemoRepository demoRepository;
@@ -46,13 +47,21 @@ public class UserService {
     private final ChatsRepository chatsRepository;
     private final PasswordEncoder passwordEncoder;
     private final S3Service s3Service;
+    private final AtomicUpdates atomicUpdates;
+    private final PostsService postsService;
+    private final AdminAccess adminAccess;
 
     public UserService(UserRepository userRepository, UserRelationService userRelationService, 
                       PostsRepository postsRepository, DemoRepository demoRepository,
                       PostLikeRepository postLikeRepository, PostCommentRepository postCommentRepository,
                       PostViewRepository postViewRepository, PostDownloadRepository postDownloadRepository,
                       UserRelationRepository userRelationRepository, ChatsRepository chatsRepository,
-                      PasswordEncoder passwordEncoder, S3Service s3Service) {
+                      PasswordEncoder passwordEncoder, S3Service s3Service, NotificationService notificationService, AtomicUpdates atomicUpdates, @org.springframework.context.annotation.Lazy PostsService postsService,
+                      AdminAccess adminAccess) {
+        this.atomicUpdates = atomicUpdates;
+        this.postsService = postsService;
+        this.adminAccess = adminAccess;
+        this.notificationService = notificationService;
         this.userRepository = userRepository;
         this.userRelationService = userRelationService;
         this.postsRepository = postsRepository;
@@ -67,15 +76,25 @@ public class UserService {
         this.s3Service = s3Service;
     }
 
-    public void saveUser(User user){
-        userRepository.save(user);
+    // Users are never saved whole: loading one, changing a field and saving it
+    // back undoes anything that changed in between (follows, likes, new posts),
+    // so each change below sets only its own fields.
+
+    /** After a profile picture or banner upload */
+    public void setPictures(String userId, String profilePic, String banner) {
+        java.util.Map<String, Object> fields = new java.util.HashMap<>();
+        fields.put("profilePic", profilePic);
+        fields.put("banner", banner);
+        atomicUpdates.setUserFields(userId, fields);
+    }
+
+    /** Links a Stripe customer, unless one was linked meanwhile */
+    public void setStripeCustomerId(String userId, String customerId) {
+        userRepository.setStripeCustomerIdIfMissing(userId, customerId);
     }
 
     public void clearNotifications(User user) {
-        if (user.getNotifications() != null && !user.getNotifications().isEmpty()) {
-            user.setNotifications(new java.util.ArrayList<>());
-            userRepository.save(user);
-        }
+        notificationService.clear(user.getUserName());
     }
 
     public User createUser(User user) {
@@ -95,54 +114,129 @@ public class UserService {
     public boolean changePassword(String userId, String currentPassword, String newPassword) {
         User user = userRepository.findById(userId).orElseThrow(() -> new IllegalArgumentException("User not found"));
         
-        // Verify current password
-        if (!passwordEncoder.matches(currentPassword, user.getPassword())) {
+        // Verify current password (accounts made with Sign in with Apple don't have one yet)
+        if (!user.isNoPassword() && (currentPassword == null || !passwordEncoder.matches(currentPassword, user.getPassword()))) {
             return false; // Current password is incorrect
         }
         
         // Update password with new encoded password
-        user.setPassword(passwordEncoder.encode(newPassword));
-        userRepository.save(user);
+        String hash = passwordEncoder.encode(newPassword);
+        atomicUpdates.setUserFields(userId, user.isNoPassword()
+            ? java.util.Map.of("password", hash, "noPassword", false)
+            : java.util.Map.of("password", hash));
         return true;
     }
 
-    public void updateUser(String id, User updatedUser) {
-        User user = userRepository.findById(id).orElseThrow(() -> new IllegalArgumentException("User not found"));
+    /** A password nobody knows, for accounts made with Sign in with Apple or Google (they can set a real one later) */
+    public String unusablePassword() {
+        byte[] random = new byte[32];
+        new java.security.SecureRandom().nextBytes(random);
+        return passwordEncoder.encode(java.util.Base64.getEncoder().encodeToString(random));
+    }
 
-        user = new User(
-            user.getId(),
-            updatedUser.getUserName() != null && !updatedUser.getUserName().isBlank() ? updatedUser.getUserName() : user.getUserName(),
-            updatedUser.getPassword() != null && !updatedUser.getPassword().isBlank() ? passwordEncoder.encode(updatedUser.getPassword()) : user.getPassword(),
-            updatedUser.getEmail() != null && !updatedUser.getEmail().isBlank() ? updatedUser.getEmail() : user.getEmail(),
-            updatedUser.getRole() != null && !updatedUser.getRole().isBlank() ? updatedUser.getRole() : user.getRole(),
-            updatedUser.getBio() != null && !updatedUser.getBio().isBlank() ? updatedUser.getBio() : user.getBio(),
-            updatedUser.getAbout() != null && !updatedUser.getAbout().isBlank() ? updatedUser.getAbout() : user.getAbout(),
-            updatedUser.getProfilePic() != null && !updatedUser.getProfilePic().isBlank() ? updatedUser.getProfilePic() : user.getProfilePic(),
-            updatedUser.getBanner() != null && !updatedUser.getBanner().isBlank() ? updatedUser.getBanner() : user.getBanner(),
-            updatedUser.getLocation() != null && !updatedUser.getLocation().isBlank() ? updatedUser.getLocation() : user.getLocation(),
-            updatedUser.getSocialMedia() != null && !updatedUser.getSocialMedia().isEmpty() ? updatedUser.getSocialMedia() : user.getSocialMedia(),
-            updatedUser.getBadges() != null && !updatedUser.getBadges().isEmpty() ? updatedUser.getBadges() : user.getBadges(),
-            updatedUser.getDemo() != null && !updatedUser.getDemo().isEmpty() ? updatedUser.getDemo() : user.getDemo(),
-            updatedUser.getFeaturedOn() != null && !updatedUser.getFeaturedOn().isEmpty() ? updatedUser.getFeaturedOn() : user.getFeaturedOn(),
-            updatedUser.getLikedPosts() != null && !updatedUser.getLikedPosts().isEmpty() ? updatedUser.getLikedPosts() : user.getLikedPosts(),
-            updatedUser.getPosts() != null && !updatedUser.getPosts().isEmpty() ? updatedUser.getPosts() : user.getPosts(),
-            updatedUser.getChats() != null && !updatedUser.getChats().isEmpty() ? updatedUser.getChats() : user.getChats(),
-            updatedUser.getNotifications() != null && !updatedUser.getNotifications().isEmpty() ? updatedUser.getNotifications() : user.getNotifications(),
-            updatedUser.getComments() != null && !updatedUser.getComments().isEmpty() ? updatedUser.getComments() : user.getComments()
-        );
-        userRepository.save(user);
-        
+    /** Saves a new account whose password is already encoded (Sign in with Apple or Google) */
+    public User createUserWithEncodedPassword(User user) {
+        if (userRepository.existsByUserName(user.getUserName())) {
+            throw new IllegalArgumentException("User already exists with this username");
+        }
+        if (userRepository.existsByEmail(user.getEmail())) {
+            throw new IllegalArgumentException("User already exists with this email");
+        }
+        return userRepository.insert(user);
+    }
+
+    /** Marks the account's email as confirmed as theirs (see User.emailConfirmed) */
+    public void confirmEmail(String userId) {
+        userRepository.confirmEmail(userId);
+    }
+
+    public Optional<User> findByAppleId(String appleId) {
+        return appleId == null ? Optional.empty() : userRepository.findByAppleId(appleId);
+    }
+
+    /** Links Sign in with Apple to an account (refreshToken may be null: kept as it was) */
+    public void linkApple(String userId, String appleId, String refreshToken, String clientId) {
+        userRepository.linkApple(userId, appleId, clientId);
+        if (refreshToken != null) userRepository.setAppleRefreshToken(userId, refreshToken);
+    }
+
+    public void unlinkApple(String userId) {
+        userRepository.unlinkApple(userId);
+    }
+
+    public Optional<User> findByGoogleId(String googleId) {
+        return googleId == null ? Optional.empty() : userRepository.findByGoogleId(googleId);
+    }
+
+    public void linkGoogle(String userId, String googleId) {
+        userRepository.linkGoogle(userId, googleId);
+    }
+
+    public void unlinkGoogle(String userId) {
+        userRepository.unlinkGoogle(userId);
+    }
+
+    /**
+     * Profile edits: only the fields a user may change about themselves (the
+     * same ones the web and mobile editors send). Picture uploads are handled
+     * by the controller. Everything else (role, email, user name, password,
+     * Stripe/Apple ids, counts, lists) is never taken from the request.
+     *
+     * This used to rebuild the whole User from the request, which let anyone
+     * set their own role (free Plus) or email, and wiped the fields its
+     * constructor doesn't cover (Stripe ids, subscription status, follower
+     * counts, createdAt) on every profile edit.
+     */
+    public void updateUser(String id, User updatedUser) {
+        if (!userRepository.existsById(id)) throw new IllegalArgumentException("User not found");
+        // null = not sent (keep); "" = cleared
+        java.util.Map<String, Object> fields = new java.util.HashMap<>();
+        if (updatedUser.getBio() != null) fields.put("bio", limit(updatedUser.getBio(), 50));
+        if (updatedUser.getAbout() != null) fields.put("about", limit(updatedUser.getAbout(), 250));
+        if (updatedUser.getLocation() != null) fields.put("location", limit(updatedUser.getLocation(), 50));
+        if (updatedUser.getSocialMedia() != null) {
+            fields.put("socialMedia", updatedUser.getSocialMedia().stream()
+                .filter(link -> link != null && !link.isBlank())
+                .map(link -> limit(link, 300))
+                .map(UserService::webLink)
+                .filter(java.util.Objects::nonNull)
+                .limit(10)
+                .toList());
+        }
+        atomicUpdates.setUserFields(id, fields);
+    }
+
+    /**
+     * Profile links are shown as clickable links, so only real web addresses are kept:
+     * "instagram.com/me" becomes "https://instagram.com/me"; "javascript:..." and other
+     * schemes are dropped.
+     */
+    static String webLink(String link) {
+        String value = link.trim();
+        if (!value.matches("(?i)^https?://.*")) {
+            if (value.matches("(?i)^[a-z][a-z0-9+.-]*:.*") && !value.matches("(?i)^[^:/]+:\\d+.*")) return null; // other scheme
+            value = "https://" + value;
+        }
+        try {
+            java.net.URI uri = new java.net.URI(value);
+            String host = uri.getHost();
+            if (host == null || !host.contains(".") || value.chars().anyMatch(c -> c < 0x21 || c == '"' || c == '<' || c == '>')) return null;
+            return value;
+        } catch (java.net.URISyntaxException e) {
+            return null;
+        }
+    }
+
+    private static String limit(String value, int max) {
+        String trimmed = value.trim();
+        return trimmed.length() > max ? trimmed.substring(0, max) : trimmed;
     }
     public List<UserDTO> getAllUsers() {
         return userRepository.findAll()
         .stream()
         .map(u -> {
             // Sort notifications by time in descending order (newest first)
-            List<NotificationsDTO> sortedNotifications = u.getNotifications();
-            if (sortedNotifications != null) {
-                sortedNotifications = new ArrayList<>(sortedNotifications); // Create a copy to avoid modifying original
-                sortedNotifications.sort((n1, n2) -> n2.time().compareTo(n1.time()));
-            }
+            List<NotificationsDTO> sortedNotifications = notificationService.recent(u.getUserName());
             
             // Sort posts by ID (assuming newer posts have higher IDs)
             List<String> sortedPosts = u.getPosts();
@@ -158,13 +252,8 @@ public class UserService {
                 Collections.reverse(sortedFeaturedOn);
             }
             
-            // Sort likedPosts by ID (assuming newer likes have higher IDs)
-            // Reverse to show newest likes first (since we add to the end)
-            List<String> sortedLikedPosts = u.getLikedPosts();
-            if (sortedLikedPosts != null) {
-                sortedLikedPosts = new ArrayList<>(sortedLikedPosts);
-                Collections.reverse(sortedLikedPosts);
-            }
+            // Likes are private: only /user/me lists them
+            List<String> sortedLikedPosts = null;
             
             // Sort comments by time in descending order (newest first)
             List<CommentedOnDTO> sortedComments = u.getComments();
@@ -192,7 +281,10 @@ public class UserService {
                 sortedComments,
                 sortedNotifications,
                 u.getFollowersCount(),
-                u.getFollowingCount()
+                u.getFollowingCount(),
+                false,
+                null,
+                null
             );
         })
         .toList();
@@ -203,11 +295,7 @@ public class UserService {
         .orElseThrow(() -> new IllegalArgumentException("User not found"));
         
         // Sort notifications by time in descending order (newest first)
-        List<NotificationsDTO> sortedNotifications = user.getNotifications();
-        if (sortedNotifications != null) {
-            sortedNotifications = new ArrayList<>(sortedNotifications);
-            sortedNotifications.sort((n1, n2) -> n2.time().compareTo(n1.time()));
-        }
+        List<NotificationsDTO> sortedNotifications = notificationService.recent(user.getUserName());
         
         // Sort posts by ID (assuming newer posts have higher IDs or you can sort by creation time)
         List<String> sortedPosts = user.getPosts();
@@ -225,12 +313,8 @@ public class UserService {
             Collections.reverse(sortedFeaturedOn);
         }
         
-        // Sort likedPosts by ID (assuming newer likes have higher IDs)
-        List<String> sortedLikedPosts = user.getLikedPosts();
-        if (sortedLikedPosts != null) {
-            sortedLikedPosts = new ArrayList<>(sortedLikedPosts);
-            Collections.reverse(sortedLikedPosts);
-        }
+        // Likes are private: only /user/me lists them
+        List<String> sortedLikedPosts = null;
         
         // Sort comments by time in descending order (newest first)
         List<CommentedOnDTO> sortedComments = user.getComments();
@@ -258,7 +342,10 @@ public class UserService {
             sortedComments,
             sortedNotifications,
             user.getFollowersCount(),
-            user.getFollowingCount()
+            user.getFollowingCount(),
+            false,
+            null,
+            null
         );
     }
     public PagedModel<UserPostsDTO> getUserByName(String userName, int page, int size) {
@@ -309,56 +396,42 @@ public class UserService {
      * Comprehensive user deletion that removes all user-related data while preserving chats
      * @param id User ID to delete
      */
+    private BlockService blocks;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setBlocks(BlockService blocks) {
+        this.blocks = blocks;
+    }
+
+    private PushService push;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setPush(PushService push) {
+        this.push = push;
+    }
+
+    private AppleSignInService appleSignIn;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setAppleSignIn(AppleSignInService appleSignIn) {
+        this.appleSignIn = appleSignIn;
+    }
+
     public void deleteUser(String id) {
         User user = userRepository.findById(id)
             .orElseThrow(() -> new IllegalArgumentException("User not found"));
         
         String userName = user.getUserName();
         
-        // 1. Delete all posts created by the user
+        // 1. Delete all posts created by the user, the same way deleting one does
+        //    (likes, comments, views, downloads, notifications, files, open checkouts)
         if (user.getPosts() != null && !user.getPosts().isEmpty()) {
-            for (String postId : user.getPosts()) {
-                // Get post details to access music file URL and cleanup featuredOn references
-                postsRepository.findById(postId).ifPresent(post -> {
-                    // 1) Remove this post ID from all featured users' featuredOn lists
-                    try {
-                        List<String> featureUsernames = post.getFeatures();
-                        if (featureUsernames != null && !featureUsernames.isEmpty()) {
-                            List<User> featuredUsers = userRepository.findByUserNameIn(featureUsernames);
-                            for (User featuredUser : featuredUsers) {
-                                List<String> featuredOn = featuredUser.getFeaturedOn();
-                                if (featuredOn != null && featuredOn.remove(post.getId())) {
-                                    userRepository.save(featuredUser);
-                                }
-                            }
-                        }
-                    } catch (Exception e) {
-                        System.err.println("Failed to clean up featuredOn references for post " + postId + ": " + e.getMessage());
-                    }
-
-                    // 2) Delete music file from S3 if it exists and is not a default file
-                    if (post.getMusic() != null && !post.getMusic().isEmpty() && 
-                        !post.getMusic().startsWith("/") && post.getMusic().contains("amazonaws.com")) {
-                        try {
-                            // Extract S3 key from full URL
-                            String s3Key = extractS3KeyFromUrl(post.getMusic());
-                            if (s3Key != null) {
-                                s3Service.deleteFile(s3Key);
-                            }
-                        } catch (Exception e) {
-                            System.err.println("Failed to delete music file from S3: " + post.getMusic() + " - " + e.getMessage());
-                        }
-                    }
-                });
-                
-                // Delete all related data for each post
-                postLikeRepository.deleteByPostId(postId);
-                postCommentRepository.deleteByPostId(postId);
-                postViewRepository.deleteByPostId(postId);
-                postDownloadRepository.deleteByPostId(postId);
-                
-                // Delete the post itself
-                postsRepository.deleteById(postId);
+            for (String postId : List.copyOf(user.getPosts())) {
+                try {
+                    postsService.deletePost(postId);
+                } catch (IllegalArgumentException e) {
+                    // Already gone
+                }
             }
         }
         
@@ -392,16 +465,19 @@ public class UserService {
         
         // 5. Remove user from all posts' features lists (where they are featured)
         postsRepository.removeUserFromAllPostsFeatures(userName);
+        postsRepository.removeUserFromAllSplits(id);
         
-        // 6. Remove user from liked posts (clean up likes by this user)
-        if (user.getLikedPosts() != null && !user.getLikedPosts().isEmpty()) {
-            for (String likedPostId : user.getLikedPosts()) {
-                postLikeRepository.deleteByPostIdAndUserName(likedPostId, userName);
-            }
-        }
+        // 6. Remove the user's likes (post like counts are recounted at startup)
+        postLikeRepository.deleteByUserName(userName);
         
         // 7. Delete user relations (follow relationships)
         userRelationRepository.deleteByFollowerUserNameOrFollowingUserName(userName, userName);
+        if (blocks != null) blocks.removeAllFor(userName);
+        if (push != null) push.removeAllFor(userName);
+        // Apple requires telling it the account is gone when it used Sign in with Apple
+        if (appleSignIn != null && user.getAppleId() != null) {
+            appleSignIn.revoke(user.getAppleRefreshToken(), user.getAppleClientId());
+        }
         
         // 8. Remove user from all chat rooms they're part of
         if (user.getChats() != null && !user.getChats().isEmpty()) {
@@ -436,6 +512,7 @@ public class UserService {
         }
         
         // 10. Finally, delete the user profile
+        notificationService.clear(user.getUserName());
         userRepository.deleteById(id);
     }
     
@@ -476,16 +553,27 @@ public class UserService {
             .authorities(user.getRole() != null ? user.getRole() : "USER")
             .build();
     }
+    /** Your liked posts, newest first, from post_likes (the one place likes are kept) */
+    public List<String> likedPostIds(String userName) {
+        java.util.LinkedHashSet<String> ids = new java.util.LinkedHashSet<>();
+        for (Feat.FeatureMe.Entity.PostLike like : postLikeRepository.findPostIdsLikedBy(userName)) {
+            ids.add(like.getPostId());
+        }
+        return new ArrayList<>(ids);
+    }
+
+    /** A user without their liked posts (they're private) */
     public UserDTO getAUser(String userName) {
+        return getAUser(userName, false);
+    }
+
+    /** forMe: the logged-in user asking about themselves (/user/me), so include their liked posts */
+    public UserDTO getAUser(String userName, boolean forMe) {
         User user = userRepository.findByUserName(userName)
         .orElseThrow(() -> new IllegalArgumentException("User not found"));
         
         // Sort notifications by time in descending order (newest first)
-        List<NotificationsDTO> sortedNotifications = user.getNotifications();
-        if (sortedNotifications != null) {
-            sortedNotifications = new ArrayList<>(sortedNotifications);
-            sortedNotifications.sort((n1, n2) -> n2.time().compareTo(n1.time()));
-        }
+        List<NotificationsDTO> sortedNotifications = notificationService.recent(user.getUserName());
         
         // Sort posts by ID (assuming newer posts have higher IDs)
         List<String> sortedPosts = user.getPosts();
@@ -501,12 +589,8 @@ public class UserService {
             Collections.reverse(sortedFeaturedOn);
         }
         
-        // Sort likedPosts by ID (assuming newer likes have higher IDs)
-        List<String> sortedLikedPosts = user.getLikedPosts();
-        if (sortedLikedPosts != null) {
-            sortedLikedPosts = new ArrayList<>(sortedLikedPosts);
-            Collections.reverse(sortedLikedPosts);
-        }
+        // Read from post_likes, newest first (users no longer keep a copy)
+        List<String> sortedLikedPosts = forMe ? likedPostIds(userName) : null;
         
         // Sort comments by time in descending order (newest first)
         List<CommentedOnDTO> sortedComments = user.getComments();
@@ -534,20 +618,17 @@ public class UserService {
             sortedComments,
             sortedNotifications,
             user.getFollowersCount(),
-            user.getFollowingCount()
+            user.getFollowingCount(),
+            forMe && adminAccess.isAdmin(user),
+            forMe && user.getTimedOutUntil() != null && user.getTimedOutUntil().isAfter(java.time.Instant.now())
+                ? user.getTimedOutUntil().toString() : null,
+            forMe && blocks != null ? blocks.blockedBy(user.getUserName()) : null
         );
     }
 
+    /** The 30 newest notifications (older ones are reachable through paging) */
     public List<NotificationsDTO> getNoti(String userName){
-        Optional<User> user = userRepository.findByUserName(userName);
-        List<NotificationsDTO> notifications = user.get().getNotifications();
-        
-        // Sort notifications by time in descending order (newest first)
-        if (notifications != null) {
-            notifications.sort((n1, n2) -> n2.time().compareTo(n1.time()));
-        }
-        
-        return notifications;
+        return notificationService.recent(userName);
     }
     
 

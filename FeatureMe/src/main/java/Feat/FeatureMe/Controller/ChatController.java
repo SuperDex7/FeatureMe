@@ -1,13 +1,14 @@
 package Feat.FeatureMe.Controller;
 
 
+import Feat.FeatureMe.config.AuthUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.web.PagedModel;
 import org.springframework.messaging.handler.annotation.DestinationVariable;
 import org.springframework.messaging.handler.annotation.MessageMapping;
 import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.messaging.handler.annotation.SendTo;
-import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
+import java.security.Principal;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 
 import Feat.FeatureMe.Dto.MostRecentChatDTO;
@@ -44,6 +45,20 @@ public class ChatController {
     private ChatService chatService;
     @Autowired
     private SimpMessagingTemplate messagingTemplate;
+    @Autowired(required = false)
+    private Feat.FeatureMe.Service.BlockService blocks;
+
+    /** You can't start a chat with, add, or message someone across a block */
+    private void requireNoBlock(String userName, java.util.Collection<String> others) {
+        if (blocks != null) blocks.requireNotBlockedWithAny(userName, others);
+    }
+
+    /** One-to-one chats only: in a group, the blocker's app hides the messages */
+    private void requireNoBlockInDirectChat(String chatRoomId, String sender) {
+        if (blocks == null) return;
+        java.util.List<String> members = chatService.chatMembers(chatRoomId);
+        if (members.size() == 2) requireNoBlock(sender, members);
+    }
 
 
     @PostMapping("/create")
@@ -51,7 +66,7 @@ public class ChatController {
         try {
             // Get the authenticated user
             Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-            if (authentication == null || !authentication.isAuthenticated()) {
+            if (!AuthUtils.isLoggedIn(authentication)) {
                 throw new RuntimeException("User not authenticated - please log in again");
             }
             
@@ -59,7 +74,10 @@ public class ChatController {
             User user = userService.findByUsernameOrEmail(email)
                 .orElseThrow(() -> new RuntimeException("User not found: " + email + " - account may have been deleted"));
             
+            requireNoBlock(user.getUserName(), req.users());
             return chatService.createChat(user, req.users(), req.chatname());
+        } catch (Feat.FeatureMe.Service.SaleException e) {
+            throw e;
         } catch (Exception e) {
             System.err.println("Error creating chat with users " + req.users() + ": " + e.getMessage());
             e.printStackTrace();
@@ -73,7 +91,7 @@ public class ChatController {
     public java.util.List<ChatMessage> getChatMessagesPaged(@PathVariable String chatRoomId, @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "15") int size) {
         try {
             Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-            if (authentication == null || !authentication.isAuthenticated()) {
+            if (!AuthUtils.isLoggedIn(authentication)) {
                 throw new RuntimeException("User not authenticated - please log in again");
             }
             String email = authentication.getName();
@@ -92,7 +110,7 @@ public class ChatController {
     public PagedModel<MostRecentChatDTO> getChats(@RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "5") int size) {
     // Get the authenticated user
     Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-    if (authentication == null || !authentication.isAuthenticated()) {
+    if (!AuthUtils.isLoggedIn(authentication)) {
         throw new RuntimeException("User not authenticated - please log in again");
     }
     
@@ -107,7 +125,7 @@ public class ChatController {
         try {
             // Get the authenticated user
             Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-            if (authentication == null || !authentication.isAuthenticated()) {
+            if (!AuthUtils.isLoggedIn(authentication)) {
                 throw new RuntimeException("User not authenticated - please log in again");
             }
             
@@ -115,7 +133,10 @@ public class ChatController {
             User user = userService.findByUsernameOrEmail(email)
                 .orElseThrow(() -> new RuntimeException("User not found: " + email + " - account may have been deleted"));
             
+            requireNoBlock(user.getUserName(), java.util.List.of(username));
             return chatService.addUserToChat(chatRoomId, username, user);
+        } catch (Feat.FeatureMe.Service.SaleException e) {
+            throw e;
         } catch (Exception e) {
             System.err.println("Error adding user to chat " + chatRoomId + ": " + e.getMessage());
             e.printStackTrace();
@@ -128,7 +149,7 @@ public class ChatController {
         try {
             // Get the authenticated user
             Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-            if (authentication == null || !authentication.isAuthenticated()) {
+            if (!AuthUtils.isLoggedIn(authentication)) {
                 throw new RuntimeException("User not authenticated - please log in again");
             }
             
@@ -149,7 +170,7 @@ public class ChatController {
         try {
             // Get the authenticated user
             Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-            if (authentication == null || !authentication.isAuthenticated()) {
+            if (!AuthUtils.isLoggedIn(authentication)) {
                 throw new RuntimeException("User not authenticated - please log in again");
             }
             
@@ -158,6 +179,7 @@ public class ChatController {
                 .orElseThrow(() -> new RuntimeException("User not found: " + email + " - account may have been deleted"));
             
             // Upload file and get the response
+            if (chatService.isUserInChat(chatRoomId, user.getUserName())) requireNoBlockInDirectChat(chatRoomId, user.getUserName());
             FileUploadResponse response = chatService.uploadFileToChat(chatRoomId, file, user);
             
             // Send WebSocket message to notify all users in the chat about the file upload
@@ -169,6 +191,8 @@ public class ChatController {
             }
             
             return response;
+        } catch (Feat.FeatureMe.Service.SaleException e) {
+            throw e;
         } catch (Exception e) {
             System.err.println("Error uploading file to chat " + chatRoomId + ": " + e.getMessage());
             e.printStackTrace();
@@ -181,7 +205,7 @@ public class ChatController {
         try {
             // Get the authenticated user
             Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-            if (authentication == null || !authentication.isAuthenticated()) {
+            if (!AuthUtils.isLoggedIn(authentication)) {
                 throw new RuntimeException("User not authenticated - please log in again");
             }
             
@@ -202,7 +226,7 @@ public class ChatController {
         try {
             // Get the authenticated user
             Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-            if (authentication == null || !authentication.isAuthenticated()) {
+            if (!AuthUtils.isLoggedIn(authentication)) {
                 throw new RuntimeException("User not authenticated - please log in again");
             }
             
@@ -226,92 +250,82 @@ public class ChatController {
     
     
     
-@MessageMapping("/chat/{chatRoomId}/add")
-@SendTo("/topic/chat/{chatRoomId}")
-public ChatMessage addUser(@Payload ChatMessage chatMessage, SimpMessageHeaderAccessor headerAccessor,@DestinationVariable String chatRoomId){
+    // ---- STOMP handlers ----
+    // The acting user always comes from the authenticated WebSocket session (see
+    // WebSocketAuthInterceptor), never from the message body, and must be in the chat.
 
-    // For adding users via WebSocket, we get the adder from the addedBy field
-    String addedUserName = chatMessage.getSender();
-    String adderUserName = chatMessage.getAddedBy();
-    
-    if (addedUserName == null || addedUserName.trim().isEmpty()) {
-        throw new SecurityException("User to add is required");
-    }
-    
-    if (adderUserName == null || adderUserName.trim().isEmpty()) {
-        throw new SecurityException("User doing the adding is required");
-    }
-    
-    // Verify both users exist
-    User userToAdd = userService.findByUsernameOrEmail(addedUserName)
-        .orElseThrow(() -> new SecurityException("User to add not found: " + addedUserName));
-    
-    User adderUser = userService.findByUsernameOrEmail(adderUserName)
-        .orElseThrow(() -> new SecurityException("User doing the adding not found: " + adderUserName));
-    
-    // Validate message type
-    if (chatMessage.getType().toString().equals("JOIN")) {
-        return chatService.joinChat(chatRoomId, addedUserName, adderUserName);
-    }
-    
-    throw new SecurityException("Wrong Message Type: " + chatMessage.getType());
-        
+    @MessageMapping("/chat/{chatRoomId}/add")
+    @SendTo("/topic/chat/{chatRoomId}")
+    public ChatMessage addUser(@Payload ChatMessage chatMessage, @DestinationVariable String chatRoomId, Principal principal) {
+        User adder = requireChatMember(principal, chatRoomId);
 
+        if (chatMessage.getType() != ChatMessage.MessageType.JOIN) {
+            throw new SecurityException("Wrong Message Type: " + chatMessage.getType());
+        }
+
+        // For JOIN messages the client puts the user being added in "sender"
+        String addedUserName = chatMessage.getSender();
+        if (addedUserName == null || addedUserName.trim().isEmpty()) {
+            throw new SecurityException("User to add is required");
+        }
+        User userToAdd = userService.findByUsernameOrEmail(addedUserName)
+            .orElseThrow(() -> new SecurityException("User to add not found: " + addedUserName));
+        requireNoBlock(adder.getUserName(), java.util.List.of(userToAdd.getUserName()));
+
+        return chatService.joinChat(chatRoomId, userToAdd.getUserName(), adder.getUserName());
+    }
+
+    @MessageMapping("/chat/{chatRoomId}/send")
+    @SendTo("/topic/chat/{chatRoomId}")
+    public ChatMessage sendMessage(@Payload ChatMessage chatMessage, @DestinationVariable String chatRoomId, Principal principal) {
+        User sender = requireChatMember(principal, chatRoomId);
+        requireNoBlockInDirectChat(chatRoomId, sender.getUserName());
+
+        chatMessage.setSender(sender.getUserName());
+        chatMessage.setAddedBy(null);
+        chatMessage.setType(ChatMessage.MessageType.CHAT);
+        // Always a new message: an id from the client would overwrite an existing one
+        chatMessage.setId(null);
+        requireValidText(chatMessage.getMessage());
+
+        return chatService.sendMessage(chatMessage, chatRoomId);
+    }
+
+    @MessageMapping("/chat/{chatRoomId}/leave")
+    @SendTo("/topic/chat/{chatRoomId}")
+    public ChatMessage leaveChat(@Payload ChatMessage chatMessage, @DestinationVariable String chatRoomId, Principal principal) {
+        User user = requireChatMember(principal, chatRoomId);
+
+        if (chatMessage.getType() != ChatMessage.MessageType.LEAVE) {
+            throw new SecurityException("Wrong Message Type: " + chatMessage.getType());
+        }
+
+        return chatService.leaveChat(chatRoomId, user.getUserName(), user.getUserName());
+    }
+
+    static final int MAX_MESSAGE_LENGTH = 4000;
+
+    /**
+     * Text messages can't be empty or huge, and can't carry the markers the server uses for
+     * files and chat photos (the apps would show them as an attachment linking anywhere).
+     */
+    static void requireValidText(String text) {
+        if (text == null || text.isBlank()) throw new IllegalArgumentException("Message is empty");
+        if (text.length() > MAX_MESSAGE_LENGTH) throw new IllegalArgumentException("Message is too long");
+        if (text.contains("FILE_URL:") || text.contains("PHOTO_URL:") || text.contains("FILE_SIZE:")) {
+            throw new IllegalArgumentException("Message can't contain that text");
+        }
+    }
+
+    private User requireChatMember(Principal principal, String chatRoomId) {
+        if (principal == null) {
+            throw new SecurityException("Not authenticated");
+        }
+        User user = userService.findByUsernameOrEmail(principal.getName())
+            .orElseThrow(() -> new SecurityException("User not found"));
+        if (!chatService.isUserInChat(chatRoomId, user.getUserName())) {
+            throw new SecurityException("Not a member of this chat");
+        }
+        return user;
+    }
 }
-@MessageMapping("/chat/{chatRoomId}/send")
-@SendTo("/topic/chat/{chatRoomId}")
-public ChatMessage sendMessage(@Payload ChatMessage chatMessage, @DestinationVariable String chatRoomId, SimpMessageHeaderAccessor headerAccessor){
-     
-    // For WebSocket connections, we'll validate the sender by checking if the username exists
-    // This is a simplified approach - in production you'd want more robust authentication
-    String senderUsername = chatMessage.getSender();
-    if (senderUsername == null || senderUsername.trim().isEmpty()) {
-        throw new SecurityException("Sender username is required");
-    }
-    
-    // Verify the user exists
-    User senderUser = userService.findByUsernameOrEmail(senderUsername)
-        .orElseThrow(() -> new SecurityException("User not found: " + senderUsername));
-    
-    // Set the sender in the message to ensure consistency
-    chatMessage.setSender(senderUser.getUserName());
-    
-    return chatService.sendMessage(chatMessage, chatRoomId);
-
-}
-
-@MessageMapping("/chat/{chatRoomId}/leave")
-@SendTo("/topic/chat/{chatRoomId}")
-public ChatMessage leaveChat(@Payload ChatMessage chatMessage, SimpMessageHeaderAccessor headerAccessor,@DestinationVariable String chatRoomId){
-    // Validate the sender username
-    String senderUsername = chatMessage.getSender();
-    if (senderUsername == null || senderUsername.trim().isEmpty()) {
-        throw new SecurityException("Sender username is required");
-    }
-    
-    // Verify the user exists
-    User senderUser = userService.findByUsernameOrEmail(senderUsername)
-        .orElseThrow(() -> new SecurityException("User not found: " + senderUsername));
-
-    // Set user in session
-    if (headerAccessor.getSessionAttributes() != null) {
-        headerAccessor.getSessionAttributes().put("user", senderUser);
-        headerAccessor.getSessionAttributes().put("username", senderUser.getEmail());
-    }
-
-    // Validate message type
-    if (chatMessage.getType().toString().equals("LEAVE")) {
-        return chatService.leaveChat(chatRoomId, senderUser.getUserName(), senderUser.getUserName());
-    }
-
-    throw new SecurityException("Wrong Message Type: " + chatMessage.getType());
-
-}
-@MessageMapping("/chat.sendPrivateMessage")
-public void sendPrivateMessage(@Payload ChatMessage chatMessage, SimpMessageHeaderAccessor headerAccessor){
-
-}
-
-
-}
-

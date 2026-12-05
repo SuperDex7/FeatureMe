@@ -1,1478 +1,542 @@
-import React, { useState, useEffect, useRef } from 'react';
-import {
-  View,
-  Text,
-  ScrollView,
-  TouchableOpacity,
-  Image,
-  TextInput,
-  Alert,
-  ActivityIndicator,
-  Dimensions,
-  StyleSheet,
-  RefreshControl,
-  Share,
-} from 'react-native';
-import { useLocalSearchParams, router } from 'expo-router';
+import React, { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { router, useLocalSearchParams } from 'expo-router';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-
-import api, { getCurrentUserSafe } from '../../services/api';
-import {
-  deleteComment,
-  deletePost,
-  addView,
-  trackDownload,
-  addComment,
-  getCommentsPaginated,
-  addLike,
-} from '../../services/postsService';
-import BottomNavigation from '../../components/BottomNavigation';
-import { useAudio } from '../../contexts/AudioContext';
-import CentralizedAudioPlayer from '../../components/CentralizedAudioPlayer';
-
-const { width: screenWidth } = Dimensions.get('window');
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Screen } from '../../components/Chrome';
+import { Artwork, Avatar, Button, Card, Chip, EmptyState, Icon, IconButton, Loading, Notice, ScreenHeader } from '../../components/ui/kit';
+import { FeatLine, LikeButton, PlayButton, openPostMenu, sharePost, useBuyMode } from '../../components/PostCard';
+import { PlusMark } from '../../components/People';
+import { confirmBlock, showActions, showReport } from '../../components/Sheets';
+import { colors, radius, space, type, fonts } from '../../theme';
+import api, { API_BASE_URL, errorMessage, getToken } from '../../services/api';
+import { addComment, checkLiked, deleteComment, formatCents, getComments, getListing, getPost, trackDownload } from '../../services/content';
+import { buyInApp, getInAppPrices, getLicensedFile, getOwnership, openWebCheckout } from '../../services/buying';
+import { timedOutUntil, useBlocked, useSession } from '../../services/session';
+import { count, timeAgo } from '../../utils/format';
+import usePaged from '../../utils/usePaged';
 
 export default function PostScreen() {
   const { id } = useLocalSearchParams();
-  
-  const { playTrack, showPlayer, currentTrack, isPlaying, isLoading, position, duration, seekTo, setVolumeLevel } = useAudio();
-  
+  const postId = String(id || '');
+  const insets = useSafeAreaInsets();
+  const { user: me } = useSession();
+  const blocked = useBlocked();
   const [post, setPost] = useState(null);
-  const [sound, setSound] = useState(null);
-  const [activeTab, setActiveTab] = useState('community');
-  const [commentInput, setCommentInput] = useState('');
-  const [comments, setComments] = useState([]);
-  const [localLikes, setLocalLikes] = useState([]);
-  const [currentUser, setCurrentUser] = useState(null);
-  const [deletingComment, setDeletingComment] = useState(null);
-  const [isDeletingPost, setIsDeletingPost] = useState(false);
-  const [showViewsAnalytics, setShowViewsAnalytics] = useState(false);
-  const [commentPage, setCommentPage] = useState(0);
-  const [commentSize] = useState(10);
-  const [hasMoreComments, setHasMoreComments] = useState(true);
-  const [loadingComments, setLoadingComments] = useState(false);
-  const [totalComments, setTotalComments] = useState(0);
-  const [isDownloading, setIsDownloading] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [isPlayButtonLoading, setIsPlayButtonLoading] = useState(false);
+  const [status, setStatus] = useState('loading');
+  const [error, setError] = useState(null);
+  const comments = usePaged((page) => getComments(postId, page, 20), [postId]);
+  const listRef = useRef(null);
 
-  // Log once when component mounts or id changes
-  useEffect(() => {
-    console.log('=== POST PAGE LOADED ===');
-    console.log('PostScreen - Received ID:', id);
-    console.log('PostScreen - ID type:', typeof id);
-  }, [id]);
-
-  // Load comments with pagination
-  const loadComments = async (page = 0, append = false) => {
-    setLoadingComments(true);
-    try {
-      const response = await getCommentsPaginated(id, page, commentSize);
-      const newComments = response.data.content || [];
-      
-      if (append) {
-        setComments(prev => [...prev, ...newComments]);
-      } else {
-        setComments(newComments);
-      }
-      
-      setHasMoreComments(newComments.length === commentSize && (page + 1) * commentSize < totalComments);
-    } catch (error) {
-      console.error('Error loading comments:', error);
-      if (!append) {
-        setComments([]);
-      }
-    } finally {
-      setLoadingComments(false);
-    }
-  };
+  const load = () => getPost(postId)
+    .then((p) => {
+      setPost(p);
+      setStatus('ready');
+      checkLiked(p);
+    })
+    .catch((err) => {
+      setError(err.response?.status === 404 ? 'This post was deleted, or the link is wrong.' : errorMessage(err));
+      setStatus('error');
+    });
 
   useEffect(() => {
-    const fetchData = async () => {
-      try {
-        setLoading(true);
-        const user = await getCurrentUserSafe();
-        setCurrentUser(user);
-        
-        const res = await api.get(`/posts/get/id/${id}`);
-        setPost(res.data);
-        setLocalLikes(Array.isArray(res.data.likes) ? res.data.likes : []);
-        setTotalComments(res.data.totalComments || 0);
-        
-        loadComments(0, false);
-      } catch (err) {
-        console.error('Error fetching data:', err);
-        
-        // Create a mock post for testing when API is not available
-        if (err.code === 'NETWORK_ERROR' || err.message?.includes('Network Error')) {
-          const mockPost = {
-            id: id,
-            title: 'Sample Track',
-            description: 'This is a sample track for testing the mobile app.',
-            music: 'https://www.soundjay.com/misc/sounds/bell-ringing-05.wav', // Sample audio URL
-            author: {
-              userName: 'SampleArtist',
-              profilePic: 'https://via.placeholder.com/150',
-              banner: 'https://via.placeholder.com/400x200',
-              bio: 'Sample music creator'
-            },
-            genre: ['Hip Hop', 'Electronic'],
-            features: ['Vocals', 'Beat'],
-            status: 'PUBLISHED',
-            freeDownload: true,
-            totalViews: 150,
-            totalComments: 5,
-            totalDownloads: 12,
-            time: new Date().toISOString(),
-            likes: [
-              { userName: 'user1', profilePic: 'https://via.placeholder.com/50' },
-              { userName: 'user2', profilePic: 'https://via.placeholder.com/50' }
-            ]
-          };
-          
-          setPost(mockPost);
-          setLocalLikes(mockPost.likes);
-          setTotalComments(mockPost.totalComments);
-          
-          // Mock comments
-          const mockComments = [
-            {
-              id: 1,
-              userName: 'user1',
-              profilePic: 'https://via.placeholder.com/50',
-              comment: 'Great track! Love the beat.',
-              time: new Date().toISOString()
-            },
-            {
-              id: 2,
-              userName: 'user2',
-              profilePic: 'https://via.placeholder.com/50',
-              comment: 'Amazing work! 🔥',
-              time: new Date().toISOString()
-            }
-          ];
-          setComments(mockComments);
-          
-          Alert.alert(
-            'Demo Mode', 
-            'API is not available. Showing sample data for testing.',
-            [{ text: 'OK' }]
-          );
-        } else {
-          Alert.alert('Error', 'Failed to load post');
-        }
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchData();
-  }, [id]);
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [postId]);
 
-  // Load more comments function
-  const loadMoreComments = () => {
-    if (!loadingComments && hasMoreComments) {
-      const nextPage = commentPage + 1;
-      setCommentPage(nextPage);
-      loadComments(nextPage, true);
-    }
-  };
-
-  // Pull to refresh function
-  const onRefresh = async () => {
-    setRefreshing(true);
-    try {
-      const user = await getCurrentUserSafe();
-      setCurrentUser(user);
-      
-      const res = await api.get(`/posts/get/id/${id}`);
-      setPost(res.data);
-      setLocalLikes(Array.isArray(res.data.likes) ? res.data.likes : []);
-      setTotalComments(res.data.totalComments || 0);
-      
-      // Reset and reload comments
-      setCommentPage(0);
-      await loadComments(0, false);
-    } catch (error) {
-      console.error('Error refreshing post:', error);
-    } finally {
-      setRefreshing(false);
-    }
-  };
-
-  const handleComment = async () => {
-    if (commentInput.trim() && currentUser) {
-      const newComment = {
-        userName: currentUser.userName,
-        profilePic: currentUser.profilePic,
-        comment: commentInput
-      };
-      
-      // Optimistically add comment to UI
-      setComments(prevComments => [...prevComments, newComment]);
-      setCommentInput('');
-      
-      try {
-        await addComment(id, commentInput);
-        setCommentPage(0);
-        loadComments(0, false);
-        setTotalComments(prev => prev + 1);
-      } catch (err) {
-        console.error(err);
-        setComments(prevComments => 
-          prevComments.filter(c => c.comment !== newComment.comment)
-        );
-        setCommentInput(newComment.comment);
-        Alert.alert('Error', 'Failed to post comment');
-      }
-    }
-  };
-
-  const handleDeleteComment = async (comment) => {
-    if (!currentUser || !comment.id) {
-      console.error('Cannot delete comment: missing user or comment ID');
-      return;
-    }
-    
-    setDeletingComment(comment.id);
-    
-    try {
-      await deleteComment(comment.id);
-      loadComments(commentPage, false);
-      setTotalComments(prev => Math.max(0, prev - 1));
-    } catch (err) {
-      console.error('Error deleting comment:', err);
-      Alert.alert('Error', 'Failed to delete comment');
-    } finally {
-      setDeletingComment(null);
-    }
-  };
-
-  const handleLike = async () => {
-    if (!currentUser) {
-      Alert.alert('Please Login', 'You must be logged in to like posts');
-      return;
-    }
-
-    // Save original state before optimistic update
-    const originalLikes = [...localLikes];
-    const userAlreadyLiked = localLikes.some(like => like.userName === currentUser.userName);
-    
-    try {
-      // Optimistically update UI first
-      if (userAlreadyLiked) {
-        // Remove like immediately
-        setLocalLikes(localLikes.filter(like => like.userName !== currentUser.userName));
-      } else {
-        // Add like immediately
-        setLocalLikes([...localLikes, {
-          userName: currentUser.userName,
-          profilePic: currentUser.profilePic
-        }]);
-      }
-      
-      // Then call API
-      await addLike(id);
-    } catch (err) {
-      console.error('Error toggling like:', err);
-      
-      // Revert to original state on error
-      setLocalLikes(originalLikes);
-      
-      Alert.alert('Error', 'Failed to update like');
-    }
-  };
-
-  const handleSharePost = async () => {
-    try {
-      const shareMessage = post?.title 
-        ? `Check out "${post.title}" by ${post.author?.userName || 'Unknown'} on FeatureMe! 🎵`
-        : `Check out this post on FeatureMe! 🎵`;
-      
-      // Use web URL format for better compatibility and clickable links
-      const postUrl = `https://featureme.co/post/${id}`;
-      
-      // Use url property for clickable links (works better than putting it in message)
-      await Share.share({
-        message: shareMessage,
-        url: postUrl, // This makes the link tappable on iOS and Android
-        title: post?.title || 'FeatureMe Post',
-      });
-    } catch (error) {
-      // User cancelled the share dialog (this is expected behavior, not an error)
-      if (error.message && !error.message.includes('User did not share')) {
-        console.error('Error sharing post:', error);
-        Alert.alert('Error', 'Failed to share post. Please try again.');
-      }
-    }
-  };
-
-  const handlePlayPause = async () => {
-    if (isLoading || isPlayButtonLoading) return;
-    
-    setIsPlayButtonLoading(true);
-    
-    try {
-      // Add view tracking with cooldown (only track when play button is pressed)
-      if (currentUser) {
-        const cooldownKey = `view_${id}_${currentUser.userName}`;
-        const lastViewTime = await AsyncStorage.getItem(cooldownKey);
-        const now = Date.now();
-        const cooldown = 15 * 1000; // 15 seconds cooldown
-        
-        if (!lastViewTime || (now - parseInt(lastViewTime)) > cooldown) {
-          try {
-            await addView(id, currentUser.userName);
-            await AsyncStorage.setItem(cooldownKey, now.toString());
-          } catch (error) {
-            console.error('Error adding view:', error);
-          }
-        }
-      }
-      
-      // Create track object for audio context
-      const trackData = {
-        id: post.id,
-        title: post.title,
-        author: post.author,
-        music: post.music,
-        description: post.description,
-        time: post.time,
-        features: post.features,
-        genre: post.genre,
-        likes: localLikes,
-        comments,
-        totalViews: post.totalViews,
-        totalComments,
-        totalDownloads: post.totalDownloads,
-        freeDownload: post.freeDownload
-      };
-      
-      // Check if this track is currently playing
-      const isCurrentTrack = currentTrack && currentTrack.id === post.id;
-      
-      if (isCurrentTrack && isPlaying) {
-        // Track is playing, this will pause it
-        await playTrack(trackData);
-      } else {
-        // Play the track
-        await playTrack(trackData);
-      }
-    } catch (error) {
-      console.error('Error playing track:', error);
-    } finally {
-      setIsPlayButtonLoading(false);
-    }
-  };
-
-  const formatTime = (time) => {
-    const minutes = Math.floor(time / 60);
-    const seconds = Math.floor(time % 60);
-    return `${minutes}:${seconds.toString().padStart(2, '0')}`;
-  };
-
-  const handleLikeUpdate = (updatedLikes) => {
-    setLocalLikes(updatedLikes);
-  };
-
-  const handleDownload = async () => {
-    if (!post.freeDownload) {
-      Alert.alert('Download Not Available', 'Downloads are not enabled for this track.');
-      return;
-    }
-
-    if (isDownloading) return;
-
-    setIsDownloading(true);
-    try {
-      const fileName = `${post.title} - ${post.author?.userName || 'Unknown'}.mp3`;
-      const fileUri = FileSystem.documentDirectory + fileName;
-      
-      const downloadResult = await FileSystem.downloadAsync(post.music, fileUri);
-      
-      if (downloadResult.status === 200) {
-        await Sharing.shareAsync(downloadResult.uri);
-        
-        // Track the download
-        try {
-          const userName = currentUser ? currentUser.userName : 'unknown';
-          await trackDownload(id, userName);
-          console.log('Download tracked for:', post.title);
-        } catch (error) {
-          console.error('Error tracking download:', error);
-        }
-      }
-    } catch (error) {
-      console.error('Error downloading file:', error);
-      Alert.alert('Error', 'Failed to download file. Please try again.');
-    } finally {
-      setIsDownloading(false);
-    }
-  };
-
-  const handleDeletePost = async () => {
-    if (!currentUser) {
-      Alert.alert('Error', 'You must be logged in to delete posts');
-      return;
-    }
-
-    Alert.alert(
-      'Delete Post',
-      'Are you sure you want to delete this post? This action cannot be undone.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: async () => {
-            setIsDeletingPost(true);
-            try {
-              await deletePost(id);
-              router.replace('/main-app');
-            } catch (err) {
-              console.error('Error deleting post:', err);
-              Alert.alert('Error', 'Failed to delete post. Please try again.');
-            } finally {
-              setIsDeletingPost(false);
-            }
-          }
-        }
-      ]
-    );
-  };
-
-  // Show player when current track changes and matches post
-  useEffect(() => {
-    if (currentTrack && currentTrack.id === post?.id) {
-      showPlayer();
-    }
-  }, [currentTrack, post, showPlayer]);
-
-  if (loading) {
+  if (status === 'loading') return <Screen><ScreenHeader title="" border={false} /><Loading /></Screen>;
+  if (status === 'error') {
     return (
-      <View style={styles.pageContainer}>
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color="#007AFF" />
-          <Text style={styles.loadingText}>Loading track...</Text>
-        </View>
-        <BottomNavigation activeTab="" />
-      </View>
+      <Screen>
+        <ScreenHeader title="Track" />
+        <EmptyState icon="music" title="Couldn't open this track" text={error} action={<Button title="Try again" variant="secondary" onPress={() => { setStatus('loading'); load(); }} />} />
+      </Screen>
     );
   }
 
-  if (!post) {
-    return (
-      <View style={styles.pageContainer}>
-        <View style={styles.errorContainer}>
-          <Text style={styles.errorText}>Post not found</Text>
-        </View>
-        <BottomNavigation activeTab="" />
-      </View>
-    );
-  }
+  const author = post.author || {};
+  const isOwner = me?.userName === author.userName;
+  const authorBlocked = blocked.has(author.userName);
+  const visible = comments.items.filter((c) => !blocked.has(c.userName));
 
   return (
-    <View style={styles.pageContainer}>
-      {/* Back Header */}
-      <View style={{position:'absolute',top:25,left:0,right:0,zIndex:10,flexDirection:'row',alignItems:'center',paddingTop:40,paddingBottom:10,paddingHorizontal:16,backgroundColor:'rgba(15, 15, 35, 0.95)'}}>
-        <TouchableOpacity onPress={() => router.back()} style={{width:36,height:36,borderRadius:18,backgroundColor:'rgba(255,255,255,0.1)',alignItems:'center',justifyContent:'center'}}>
-          <Text style={{fontSize:24,color:'white'}}>{'‹'}</Text>
-        </TouchableOpacity>
-        <View style={{flex:1,alignItems:'center', justifyContent:'center'}}>
-          <Text style={{fontSize:18,fontWeight:'600',color:'white'}} numberOfLines={1}>
-            {post ? `${post.title} - ${post.author?.userName || 'Unknown'}` : 'Post'}
-          </Text>
-        </View>
-        <View style={{width:36}} />
-      </View>
-      <ScrollView 
-        style={styles.container}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            tintColor="#00d4ff"
-            colors={['#00d4ff']}
+    <Screen player={false}>
+      <ScreenHeader
+        title={post.title}
+        subtitle={author.userName}
+        right={<IconButton icon="more-horizontal" label="More options" plain onPress={() => openPostMenu(post, me, () => router.back())} />}
+      />
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={insets.top + 52}>
+        <FlatList
+          ref={listRef}
+          data={authorBlocked ? [] : visible}
+          keyExtractor={(c) => c.id}
+          renderItem={({ item }) => (
+            <Comment comment={item} me={me} postAuthor={author.userName} onDeleted={() => {
+              comments.remove((c) => c.id === item.id);
+              setPost((p) => ({ ...p, totalComments: Math.max(0, (p.totalComments || 1) - 1) }));
+            }} />
+          )}
+          ListHeaderComponent={<Details post={post} isOwner={isOwner} me={me} authorBlocked={authorBlocked} commentCount={post.totalComments ?? visible.length} />}
+          ListEmptyComponent={authorBlocked ? null : comments.status === 'loading' ? <ActivityIndicator color={colors.accent} style={{ marginTop: 20 }} />
+            : <Text style={[type.small, { paddingHorizontal: space[4], paddingVertical: space[4] }]}>No comments yet. Say something nice.</Text>}
+          ListFooterComponent={comments.loadingMore ? <ActivityIndicator color={colors.accent} style={{ margin: 16 }} /> : <View style={{ height: 16 }} />}
+          onEndReached={comments.loadMore}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
+        />
+        {!authorBlocked ? (
+          <Composer
+            postId={post.id}
+            me={me}
+            bottom={insets.bottom}
+            onPosted={async () => {
+              setPost((p) => ({ ...p, totalComments: (p.totalComments || 0) + 1 }));
+              await comments.refresh();
+              listRef.current?.scrollToOffset({ offset: 0, animated: true });
+            }}
           />
-        }
-      >
-      {/* Post Hero Section */}
-      <View style={styles.heroSection}>
-        <Image source={{ uri: post.author.banner }} style={styles.heroBackground} />
-        <View style={styles.heroOverlay}>
-          <View style={styles.heroContent}>
-            <View style={styles.badgeContainer}>
-              <Text style={styles.badgeIcon}>🎵</Text>
-              <Text style={styles.badgeText}>
-                {post.status === 'PUBLISHED' && 'TRACK'}
-                {post.status === 'DRAFT' && 'DRAFT'}
-                {post.status === 'PARTIALLY_APPROVED' && 'PARTIALLY APPROVED'}
-              </Text>
-            </View>
-            <Text style={styles.heroTitle}>{post.title}</Text>
-            <Text style={styles.heroSubtitle}>by {post.author.userName}</Text>
-            
-            <View style={styles.heroActions}>
-              <TouchableOpacity 
-                style={[styles.actionButton, styles.playButton, isPlaying && styles.playingButton]}
-                onPress={handlePlayPause}
-                disabled={isPlayButtonLoading || isLoading}
-              >
-                {isPlayButtonLoading ? (
-                  <>
-                    <ActivityIndicator size="small" color="#fff" />
-                    <Text style={styles.actionText}>Loading...</Text>
-                  </>
-                ) : (
-                  <>
-                    <Text style={styles.actionIcon}>{isPlaying ? '⏸️' : '▶️'}</Text>
-                    <Text style={styles.actionText}>{isPlaying ? 'Pause' : 'Play'}</Text>
-                  </>
-                )}
-              </TouchableOpacity>
-              
-              <TouchableOpacity 
-                style={[styles.actionButton, styles.profileButton]}
-                onPress={() => router.push(`/profile/${post.author.userName}`)}
-              >
-                <Text style={styles.actionIcon}>👤</Text>
-                <Text style={styles.actionText}>View Profile</Text>
-              </TouchableOpacity>
-              
-              {post.freeDownload && (
-                <TouchableOpacity 
-                  style={[styles.actionButton, styles.downloadButton]}
-                  onPress={handleDownload}
-                  disabled={isDownloading}
-                >
-                  {isDownloading ? (
-                    <ActivityIndicator size="small" color="#ffffff" />
-                  ) : (
-                    <>
-                      <Text style={styles.actionIcon}>⬇️</Text>
-                      <Text style={styles.actionText}>Download</Text>
-                    </>
-                  )}
-                </TouchableOpacity>
-              )}
-              
-              <TouchableOpacity 
-                style={[styles.actionButton, styles.shareButton]}
-                onPress={handleSharePost}
-              >
-                <Text style={styles.actionIcon}>🔗</Text>
-                <Text style={styles.actionText}>Share</Text>
-              </TouchableOpacity>
-              
-              {currentUser && currentUser.userName === post.author.userName && (
-                <>
-                  {currentUser.role === 'USERPLUS' ? (
-                    <TouchableOpacity 
-                      style={[styles.actionButton, styles.analyticsButton]}
-                      onPress={() => setShowViewsAnalytics(true)}
-                    >
-                      <Text style={styles.actionIcon}>📊</Text>
-                      <Text style={styles.actionText}>Analytics</Text>
-                    </TouchableOpacity>
-                  ) : (
-                    <TouchableOpacity 
-                      style={[styles.actionButton, styles.analyticsButton]}
-                      onPress={() => Alert.alert('Premium Feature', 'Get a Plus Membership to view analytics')}
-                    >
-                      <Text style={styles.actionIcon}>📊</Text>
-                      <Text style={styles.actionText}>Analytics</Text>
-                    </TouchableOpacity>
-                  )}
-                  
-                  <TouchableOpacity 
-                    style={[styles.actionButton, styles.deleteButton]}
-                    onPress={handleDeletePost}
-                    disabled={isDeletingPost}
-                  >
-                    <Text style={styles.actionIcon}>🗑️</Text>
-                    <Text style={styles.actionText}>
-                      {isDeletingPost ? 'Deleting...' : 'Delete'}
-                    </Text>
-                  </TouchableOpacity>
-                </>
-              )}
-            </View>
-          </View>
+        ) : null}
+      </KeyboardAvoidingView>
+    </Screen>
+  );
+}
+
+function Details({ post, isOwner, me, authorBlocked, commentCount }) {
+  const author = post.author || {};
+  const buyMode = useBuyMode();
+  return (
+    <View style={{ paddingHorizontal: space[4], paddingTop: space[3], gap: space[4] }}>
+      <Artwork seed={post.id + post.title} image={post.author?.banner} height={260} rounded={radius.lg}>
+        <View style={{ flex: 1, justifyContent: 'flex-end', padding: 16, paddingRight: 90 }}>
+          <Text style={styles.artTitle} numberOfLines={3}>{post.title}</Text>
         </View>
+        <View style={{ position: 'absolute', right: 16, bottom: 16 }}><PlayButton post={post} size={64} /></View>
+      </Artwork>
+
+      <View style={{ gap: 4 }}>
+        <Text style={type.title} accessibilityRole="header">{post.title}</Text>
+        <Pressable onPress={() => router.push(`/profile/${encodeURIComponent(author.userName)}`)} accessibilityRole="link" style={styles.by}>
+          <Avatar uri={author.profilePic} name={author.userName} size={28} />
+          <Text style={type.bodyStrong}>{author.userName}</Text>
+          {author.role === 'USERPLUS' ? <PlusMark /> : null}
+          <Text style={type.small}>· {timeAgo(post.time)}</Text>
+        </Pressable>
+        <FeatLine features={post.features} style={{ fontSize: 14, fontFamily: fonts.w400 }} />
       </View>
 
-      {/* Main Content */}
-      <View style={styles.mainContainer}>
-        <View style={styles.contentGrid}>
-          {/* Left Column - Track Details */}
-          <View style={styles.leftColumn}>
-            {/* Artist Profile Card */}
-            <View style={styles.artistCard}>
-              <View style={styles.artistHeader}>
-                <Image source={{ uri: post.author.profilePic }} style={styles.artistAvatar} />
-                <View style={styles.artistInfo}>
-                  <Text style={styles.artistName}>{post.author.userName}</Text>
-                  <Text style={styles.artistBio}>{post.author.bio || 'Music creator'}</Text>
-                </View>
-              </View>
-              <View style={styles.artistStats}>
-                <View style={styles.statItem}>
-                  <Text style={styles.statNumber}>{localLikes?.length || 0}</Text>
-                  <Text style={styles.statLabel}>Likes</Text>
-                </View>
-                <View style={styles.statItem}>
-                  <Text style={styles.statNumber}>{totalComments || 0}</Text>
-                  <Text style={styles.statLabel}>Comments</Text>
-                </View>
-                <View style={styles.statItem}>
-                  <Text style={styles.statNumber}>{post.totalViews || 0}</Text>
-                  <Text style={styles.statLabel}>Views</Text>
-                </View>
-                <View style={styles.statItem}>
-                  <Text style={styles.statNumber}>
-                    {(() => {
-                      const postDate = new Date(post.time);
-                      const currentDate = new Date();
-                      const timeDiff = currentDate.getTime() - postDate.getTime();
-                      const daysDiff = Math.floor(timeDiff / (1000 * 3600 * 24));
-                      
-                      if (daysDiff === 0) return 'Today';
-                      if (daysDiff === 1) return '1 day ago';
-                      if (daysDiff < 7) return `${daysDiff} days ago`;
-                      if (daysDiff < 30) return `${Math.floor(daysDiff / 7)} weeks ago`;
-                      if (daysDiff < 365) return `${Math.floor(daysDiff / 30)} months ago`;
-                      return `${Math.floor(daysDiff / 365)} years ago`;
-                    })()}
-                  </Text>
-                  <Text style={styles.statLabel}>Released</Text>
-                </View>
-              </View>
-            </View>
+      {authorBlocked ? (
+        <Notice icon="slash">You blocked @{author.userName}. Unblock them from their profile to like or comment.</Notice>
+      ) : null}
 
-            {/* Community Section */}
-            <View style={styles.communityCard}>
-              <Text style={styles.cardTitle}>Community</Text>
-              
-              {/* Likes Section */}
-              <View style={styles.likesSection}>
-                <Text style={styles.subsectionTitle}>Likes ({localLikes?.length || 0})</Text>
-                <TouchableOpacity style={styles.likeButton} onPress={handleLike}>
-                  <Text style={styles.likeIcon}>❤️</Text>
-                  <Text style={styles.likeText}>
-                    {localLikes?.some(like => like.userName === currentUser?.userName) ? 'Liked' : 'Like'}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-              
-              {/* Comments Section */}
-              <View style={styles.commentsSection}>
-                <Text style={styles.subsectionTitle}>Comments ({totalComments || 0})</Text>
-                <View style={styles.commentsList}>
-                  {loadingComments && comments.length === 0 ? (
-                    <View style={styles.commentsLoading}>
-                      <ActivityIndicator size="small" color="#007AFF" />
-                      <Text style={styles.loadingText}>Loading comments...</Text>
-                    </View>
-                  ) : comments?.length > 0 ? (
-                    comments.map((comment, index) => (
-                      <View key={index} style={styles.commentItem}>
-                        <TouchableOpacity onPress={() => router.push(`/profile/${comment.userName}`)}>
-                          <Image source={{ uri: comment.profilePic }} style={styles.commentAvatar} />
-                        </TouchableOpacity>
-                        <View style={styles.commentContent}>
-                          <View style={styles.commentHeader}>
-                            <TouchableOpacity onPress={() => router.push(`/profile/${comment.userName}`)}>
-                              <Text style={styles.commentUsername}>{comment.userName}</Text>
-                            </TouchableOpacity>
-                            <View style={styles.commentHeaderRight}>
-                              <Text style={styles.commentTime}>{new Date(comment.time).toLocaleDateString()}</Text>
-                              {currentUser && (currentUser.userName === comment.userName || (post && currentUser.userName === post.author.userName)) && (
-                                <TouchableOpacity
-                                  style={styles.deleteCommentBtn}
-                                  onPress={() => handleDeleteComment(comment)}
-                                  disabled={deletingComment === comment.id}
-                                >
-                                  <Text style={styles.deleteCommentIcon}>
-                                    {deletingComment === comment.id ? '...' : '🗑️'}
-                                  </Text>
-                                </TouchableOpacity>
-                              )}
-                            </View>
-                          </View>
-                          <Text style={styles.commentText}>{comment.comment}</Text>
-                        </View>
-                      </View>
-                    ))
-                  ) : (
-                    <View style={styles.noComments}>
-                      <Text style={styles.noCommentsText}>No comments yet. Be the first to comment!</Text>
-                    </View>
-                  )}
-                </View>
-                
-                {/* Load More Comments Button */}
-                {hasMoreComments && (
-                  <View style={styles.loadMoreSection}>
-                    <TouchableOpacity 
-                      style={styles.loadMoreBtn}
-                      onPress={loadMoreComments}
-                      disabled={loadingComments}
-                    >
-                      {loadingComments ? (
-                        <>
-                          <ActivityIndicator size="small" color="#007AFF" />
-                          <Text style={styles.loadMoreText}>Loading...</Text>
-                        </>
-                      ) : (
-                        <>
-                          <Text style={styles.loadMoreIcon}>↓</Text>
-                          <Text style={styles.loadMoreText}>Load More Comments</Text>
-                        </>
-                      )}
-                    </TouchableOpacity>
-                  </View>
-                )}
-                
-                <View style={styles.addComment}>
-                  <TextInput 
-                    style={styles.commentInput}
-                    value={commentInput}
-                    onChangeText={setCommentInput}
-                    placeholder="Add a comment..."
-                    multiline
-                  />
-                  <TouchableOpacity style={styles.commentBtn} onPress={handleComment}>
-                    <Text style={styles.commentBtnText}>Post</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-            </View>
-
-            {/* Track Information */}
-            <View style={styles.trackDetailsCard}>
-              <Text style={styles.cardTitle}>Track Details</Text>
-              <View style={styles.detailGrid}>
-                <View style={styles.detailItem}>
-                  <View style={styles.detailIconContainer}>
-                    <Text style={styles.detailIcon}>📅</Text>
-                  </View>
-                  <View style={styles.detailContent}>
-                    <Text style={styles.detailLabel}>Released</Text>
-                    <Text style={styles.detailValue}>{new Date(post.time).toLocaleDateString()}</Text>
-                  </View>
-                </View>
-                <View style={styles.detailItem}>
-                  <View style={styles.detailIconContainer}>
-                    <Text style={styles.detailIcon}>🎭</Text>
-                  </View>
-                  <View style={styles.detailContent}>
-                    <Text style={styles.detailLabel}>Genre</Text>
-                    <Text style={styles.detailValue}>{post.genre.join(' • ')}</Text>
-                  </View>
-                </View>
-                <View style={styles.detailItem}>
-                  <View style={styles.detailIconContainer}>
-                    <Text style={styles.detailIcon}>🤝</Text>
-                  </View>
-                  <View style={styles.detailContent}>
-                    <Text style={styles.detailLabel}>Features</Text>
-                    <Text style={styles.detailValue}>{post?.features?.join(' • ') || 'None'}</Text>
-                  </View>
-                </View>
-                {post.freeDownload && (
-                  <View style={styles.detailItem}>
-                    <View style={styles.detailIconContainer}>
-                      <Text style={styles.detailIcon}>⬇️</Text>
-                    </View>
-                    <View style={styles.detailContent}>
-                      <Text style={styles.detailLabel}>Download</Text>
-                      <TouchableOpacity 
-                        style={styles.downloadTrackBtn} 
-                        onPress={handleDownload}
-                        disabled={isDownloading}
-                      >
-                        {isDownloading ? (
-                          <ActivityIndicator size="small" color="#ffffff" />
-                        ) : (
-                          <Text style={styles.downloadTrackBtnText}>Download Track</Text>
-                        )}
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-                )}
-              </View>
-            </View>
-
-            {/* Tags Cloud */}
-            <View style={[styles.tagsCard, { marginTop: 20 }]}>
-              <Text style={styles.cardTitle}>Tags</Text>
-              <View style={styles.tagsCloud}>
-                {post.genre.map((tag, index) => (
-                  <Text key={index} style={[styles.tagPill, styles.genreTag]}>
-                    #{tag.toLowerCase()}
-                  </Text>
-                ))}
-                {post.features.map((feature, index) => (
-                  <Text key={index} style={[styles.tagPill, styles.featureTag]}>
-                    #{feature.toLowerCase()}
-                  </Text>
-                ))}
-              </View>
-            </View>
-          </View>
-        </View>
+      <View style={styles.statsRow}>
+        <LikeButton post={post} />
+        <View style={styles.stat}><Icon name="message-circle" size={19} color={colors.text2} /><Text style={styles.statText}>{count(commentCount)}</Text></View>
+        <View style={styles.stat}><Icon name="headphones" size={19} color={colors.text2} /><Text style={styles.statText}>{count(post.totalViews || 0)}</Text></View>
+        <View style={{ flex: 1 }} />
+        <IconButton icon="share" label="Share" plain onPress={() => sharePost(post)} color={colors.text2} />
       </View>
-    </ScrollView>
-    <BottomNavigation activeTab="" />
+
+      {post.description ? <Text style={type.body}>{post.description}</Text> : null}
+
+      {post.genre?.length ? (
+        <View style={styles.tags}>
+          {post.genre.map((g) => <Chip key={g} label={g} />)}
+        </View>
+      ) : null}
+
+      {isOwner && post.pendingFeatures?.length ? (
+        <Notice icon="clock">Waiting for {post.pendingFeatures.map((u) => `@${u}`).join(', ')} to approve being featured.</Notice>
+      ) : null}
+
+      {post.freeDownload ? <DownloadButton post={post} /> : null}
+
+      {post.saleStatus ? <BuySection post={post} isOwner={isOwner} buyMode={buyMode} /> : null}
+
+      {isOwner ? <Insights post={post} isPlus={me?.role === 'USERPLUS'} /> : null}
+
+      <Text style={[type.heading, { marginTop: 4 }]} accessibilityRole="header">Comments</Text>
+    </View>
+  );
+}
+
+function DownloadButton({ post }) {
+  const [busy, setBusy] = useState(false);
+  const download = async () => {
+    setBusy(true);
+    try {
+      const ext = /\.wav(\?|$)/i.test(post.music) ? 'wav' : 'mp3';
+      const safe = `${post.title} - ${post.author?.userName || 'FeatureMe'}`.replace(/[^\w\s.-]/g, '').trim() || 'track';
+      const target = `${FileSystem.cacheDirectory}${safe}.${ext}`;
+      const result = await FileSystem.downloadAsync(post.music, target);
+      if (result.status !== 200) throw new Error('Download failed');
+      trackDownload(post.id);
+      if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(result.uri, { dialogTitle: post.title });
+      else Alert.alert('Downloaded', 'The track was saved.');
+    } catch {
+      Alert.alert("Couldn't download", 'Check your connection and try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <Button title="Free download" icon="download" variant="secondary" onPress={download} loading={busy} />;
+}
+
+/**
+ * Licences on sale. On iPhone, leases are bought with Apple in-app purchase; on the US App Store
+ * there's also a link to buy on featureme.co (see services/buying.js).
+ */
+function BuySection({ post, isOwner, buyMode }) {
+  const { user: me } = useSession();
+  const [listing, setListing] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const [appPrices, setAppPrices] = useState(buyMode.inApp && !isOwner ? null : {});
+  const [owned, setOwned] = useState(null);
+  const [busyTier, setBusyTier] = useState(null);
+  const [message, setMessage] = useState(null);
+
+  // Bumped after a purchase to load the listing and what you own again
+  const [version, setVersion] = useState(0);
+  // Where the app can't sell, only licences you already own are shown
+  const selling = buyMode.inApp || buyMode.webLink;
+  useEffect(() => {
+    if (selling) getListing(post.id).then(setListing).catch(() => setFailed(true));
+    if (!isOwner) getOwnership(post.id).then(setOwned).catch(() => setOwned(null));
+  }, [post.id, isOwner, selling, version]);
+  useEffect(() => {
+    if (buyMode.inApp && !isOwner) getInAppPrices(post.id).then(setAppPrices).catch(() => setAppPrices({}));
+  }, [post.id, isOwner, buyMode.inApp]);
+
+  const buy = async (tier) => {
+    setBusyTier(tier.tier);
+    setMessage(null);
+    try {
+      const result = await buyInApp(post.id, tier.tier);
+      if (result?.success) {
+        setMessage({ tone: 'info', text: `The ${tier.name} is yours. Your files are below.` });
+        setVersion((v) => v + 1);
+      } else if (result?.pending) {
+        setMessage({ tone: 'warning', text: 'Your purchase is waiting for approval. The licence is yours once it goes through.' });
+      }
+    } catch (err) {
+      Alert.alert("Couldn't buy this licence", errorMessage(err, err?.message || 'Try again in a moment.'));
+    } finally {
+      setBusyTier(null);
+    }
+  };
+
+  const ownedTiers = new Set(owned?.tiers || []);
+  const ownedCard = ownedTiers.size ? <OwnedLicence post={post} files={owned.files || []} tiers={[...ownedTiers]} /> : null;
+
+  if (!selling) return ownedCard;
+  if (post.saleStatus === 'SOLD_EXCLUSIVE') {
+    return (
+      <>
+        {ownedCard}
+        <Card style={{ gap: 4 }}>
+          <Text style={type.heading}>Sold exclusively</Text>
+          <Text style={type.small}>Someone bought the exclusive rights, so licences aren't on sale any more.</Text>
+        </Card>
+      </>
+    );
+  }
+  if (failed) return ownedCard;
+  if (!listing || appPrices === null) return <ActivityIndicator color={colors.accent} />;
+  // Without the website link, only what can be bought in the app is shown (never website prices)
+  const tiers = (listing.tiers || []).filter((t) => buyMode.webLink || isOwner || appPrices[t.tier]);
+  if (!tiers.length) return ownedCard;
+  const timedOut = Boolean(timedOutUntil(me));
+  const anyInApp = tiers.some((t) => appPrices[t.tier]);
+  const rank = ['BASIC', 'PREMIUM', 'UNLIMITED', 'EXCLUSIVE'];
+  const ownsAtLeast = (tier) => [...ownedTiers].some((o) => rank.indexOf(o) >= rank.indexOf(tier));
+
+  return (
+    <>
+      {ownedCard}
+      <Card style={{ gap: 12 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
+          <Text style={type.heading} accessibilityRole="header">Licences</Text>
+          {listing.salesCount > 0 ? <Text style={type.tiny}>{listing.salesCount} sold</Text> : null}
+        </View>
+        {tiers.map((t) => {
+          const inApp = appPrices[t.tier];
+          return (
+            <View key={t.tier} style={styles.tier}>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={type.bodyStrong}>{t.name}</Text>
+                <Text style={type.tiny}>{(t.files || []).map((f) => (f === 'STEMS' ? 'Stems' : f)).join(' + ')}</Text>
+                {buyMode.webLink && inApp ? <Text style={type.tiny}>{formatCents(t.totalCents || t.priceCents)} on featureme.co</Text> : null}
+              </View>
+              {isOwner ? <Text style={styles.price}>{formatCents(t.priceCents)}</Text>
+                : ownsAtLeast(t.tier) ? <Text style={[type.smallStrong, { color: colors.accentText }]}>Owned</Text>
+                  : inApp ? (
+                    <Button
+                      title={inApp.price}
+                      size="sm"
+                      onPress={() => buy(t)}
+                      loading={busyTier === t.tier}
+                      disabled={Boolean(busyTier) || timedOut}
+                      accessibilityLabel={`Buy the ${t.name} for ${inApp.price}`}
+                    />
+                  ) : <Text style={styles.price}>{formatCents(t.totalCents || t.priceCents)}</Text>}
+            </View>
+          );
+        })}
+        {message ? <Notice tone={message.tone} icon={message.tone === 'warning' ? 'clock' : 'check'}>{message.text}</Notice> : null}
+        {listing.exclusiveOnHold && buyMode.webLink ? <Text style={type.tiny}>Someone is checking out the exclusive right now.</Text> : null}
+        {isOwner ? (
+          <Text style={type.small}>Change prices and see your sales on the FeatureMe website.</Text>
+        ) : timedOut ? (
+          <Text style={type.small}>You can't buy while you're timed out.</Text>
+        ) : (
+          <>
+            {anyInApp ? <Text style={[type.tiny, { textAlign: 'center' }]}>Paid through the App Store. Licence terms are shown on featureme.co/buyer-terms.</Text> : null}
+            {buyMode.webLink ? (
+              <>
+                <Button
+                  title="Buy on featureme.co"
+                  icon="external-link"
+                  variant={anyInApp ? 'secondary' : 'primary'}
+                  onPress={() => openWebCheckout(post.id)}
+                  size={anyInApp ? 'md' : 'lg'}
+                />
+                <Text style={[type.tiny, { textAlign: 'center' }]}>
+                  {anyInApp ? 'Prices on the website are lower, and the exclusive is only sold there.' : "You'll finish buying on the FeatureMe website."}
+                </Text>
+              </>
+            ) : null}
+          </>
+        )}
+      </Card>
+    </>
+  );
+}
+
+/** The licence you own for this post: download its files and the licence PDF */
+function OwnedLicence({ post, files, tiers }) {
+  const [busy, setBusy] = useState(null);
+  const names = { BASIC: 'Basic lease', PREMIUM: 'Premium lease', UNLIMITED: 'Unlimited lease', EXCLUSIVE: 'Exclusive' };
+
+  const share = async (uri, title) => {
+    if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(uri, { dialogTitle: title });
+    else Alert.alert('Downloaded', 'The file was saved.');
+  };
+
+  const getFile = async (file) => {
+    setBusy(file);
+    try {
+      const link = await getLicensedFile(post.id, file);
+      const safe = (link.fileName || `${post.title}.${file === 'STEMS' ? 'zip' : file.toLowerCase()}`).replace(/[^\w\s.-]/g, '').trim();
+      const result = await FileSystem.downloadAsync(link.url, `${FileSystem.cacheDirectory}${safe}`);
+      if (result.status !== 200) throw new Error('Download failed');
+      await share(result.uri, post.title);
+    } catch (err) {
+      Alert.alert("Couldn't download", errorMessage(err, 'Check your connection and try again.'));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const getPdf = async () => {
+    setBusy('PDF');
+    try {
+      const { data } = await api.get('/purchases/mine', { params: { page: 0, size: 50 } });
+      const purchase = (data || []).find((p) => p.postId === post.id && p.status === 'PAID');
+      if (!purchase) throw new Error('missing');
+      const token = await getToken();
+      const safe = `${post.title} - licence`.replace(/[^\w\s.-]/g, '').trim() || 'licence';
+      const result = await FileSystem.downloadAsync(
+        `${API_BASE_URL}/purchases/license/${encodeURIComponent(purchase.purchaseId)}`,
+        `${FileSystem.cacheDirectory}${safe}.pdf`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      if (result.status !== 200) throw new Error('Download failed');
+      await share(result.uri, `${post.title} licence`);
+    } catch {
+      Alert.alert("Couldn't get the licence", 'Check your connection and try again.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <Card style={{ gap: 10 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <Icon name="check-circle" size={18} color={colors.accentText} />
+        <Text style={type.heading} accessibilityRole="header">Your licence</Text>
+      </View>
+      <Text style={type.small}>{tiers.map((t) => names[t] || t).join(', ')}</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {files.map((f) => (
+          <Button key={f} title={f === 'STEMS' ? 'Stems' : f} icon="download" variant="secondary" size="sm" onPress={() => getFile(f)} loading={busy === f} disabled={Boolean(busy)} />
+        ))}
+        <Button title="Licence PDF" icon="file-text" variant="secondary" size="sm" onPress={getPdf} loading={busy === 'PDF'} disabled={Boolean(busy)} />
+      </View>
+    </Card>
+  );
+}
+
+function Insights({ post, isPlus }) {
+  const [listeners, setListeners] = useState(null);
+  useEffect(() => {
+    if (!isPlus) return;
+    api.get(`/posts/views/${encodeURIComponent(post.id)}/paginated`, { params: { page: 0, size: 10 } })
+      .then((r) => setListeners(r.data?.content || []))
+      .catch(() => setListeners([]));
+  }, [post.id, isPlus]);
+
+  return (
+    <Card style={{ gap: 12 }}>
+      <Text style={type.heading} accessibilityRole="header">Insights</Text>
+      <View style={{ flexDirection: 'row' }}>
+        <Insight value={post.totalViews || 0} label="Plays" />
+        <Insight value={post.totalLikes || 0} label="Likes" />
+        <Insight value={post.totalComments || 0} label="Comments" />
+        <Insight value={post.totalDownloads || 0} label="Downloads" />
+      </View>
+      {isPlus ? (
+        listeners === null ? <ActivityIndicator color={colors.accent} /> : listeners.length ? (
+          <View style={{ gap: 8 }}>
+            <Text style={type.label}>Recent listeners</Text>
+            {listeners.map((v) => (
+              <Pressable key={v.userName} onPress={() => router.push(`/profile/${encodeURIComponent(v.userName)}`)} style={styles.listener} accessibilityRole="link">
+                <Avatar uri={v.profilePic} name={v.userName} size={30} />
+                <Text style={[type.smallStrong, { flex: 1 }]}>{v.userName}</Text>
+                <Text style={type.tiny}>{v.viewCount} {v.viewCount === 1 ? 'play' : 'plays'} · {timeAgo(v.lastView)}</Text>
+              </Pressable>
+            ))}
+          </View>
+        ) : <Text style={type.small}>No listeners yet.</Text>
+      ) : (
+        <Pressable onPress={() => router.push('/subscription')} accessibilityRole="link" style={styles.upsell}>
+          <Icon name="bar-chart-2" size={18} color={colors.premium} />
+          <Text style={[type.small, { color: colors.premium, flex: 1 }]}>See who's listening with FeatureMe Plus</Text>
+          <Icon name="chevron-right" size={18} color={colors.premium} />
+        </Pressable>
+      )}
+    </Card>
+  );
+}
+
+function Insight({ value, label }) {
+  return (
+    <View style={{ flex: 1, alignItems: 'center', gap: 2 }}>
+      <Text style={{ color: colors.text, fontSize: 18, fontWeight: '700', fontFamily: fonts.w700 }}>{count(value)}</Text>
+      <Text style={type.tiny}>{label}</Text>
+    </View>
+  );
+}
+
+function Comment({ comment, me, postAuthor, onDeleted }) {
+  const mine = me?.userName === comment.userName;
+  const canDelete = mine || me?.userName === postAuthor;
+  const menu = () => {
+    const actions = [];
+    if (canDelete) {
+      actions.push({
+        label: 'Delete comment',
+        icon: 'trash-2',
+        danger: true,
+        onPress: () => Alert.alert('Delete this comment?', mine ? undefined : `It's removed from your post for everyone.`, [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Delete',
+            style: 'destructive',
+            onPress: async () => {
+              try {
+                await deleteComment(comment.id);
+                onDeleted();
+              } catch (err) {
+                Alert.alert("Couldn't delete", errorMessage(err));
+              }
+            },
+          },
+        ]),
+      });
+    }
+    if (!mine && me) {
+      actions.push({ label: 'Report comment', icon: 'flag', onPress: () => showReport({ type: 'COMMENT', targetId: comment.id, subject: `@${comment.userName}'s comment` }) });
+      actions.push({ label: `Block @${comment.userName}`, icon: 'slash', danger: true, onPress: () => confirmBlock(comment.userName) });
+    }
+    if (actions.length) showActions({ title: `@${comment.userName}`, actions });
+  };
+  return (
+    <View style={styles.comment}>
+      <Pressable onPress={() => router.push(`/profile/${encodeURIComponent(comment.userName)}`)} accessibilityRole="link" accessibilityLabel={`${comment.userName}'s profile`}>
+        <Avatar uri={comment.profilePic} name={comment.userName} size={34} />
+      </Pressable>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={type.small}>
+          <Text style={type.smallStrong}>{comment.userName}</Text>  {timeAgo(comment.time)}
+        </Text>
+        <Text style={[type.body, { color: colors.text }]}>{comment.comment}</Text>
+      </View>
+      {me ? (
+        <Pressable onPress={menu} accessibilityRole="button" accessibilityLabel={`Options for ${comment.userName}'s comment`} style={styles.commentMore} hitSlop={4}>
+          <Icon name="more-horizontal" size={18} color={colors.muted} />
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+function Composer({ postId, me, bottom, onPosted }) {
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const timedOut = timedOutUntil(me);
+  const send = async () => {
+    const value = text.trim();
+    if (!value || busy) return;
+    setBusy(true);
+    try {
+      await addComment(postId, value);
+      setText('');
+      await onPosted();
+    } catch (err) {
+      Alert.alert("Couldn't post your comment", errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (timedOut) {
+    return <View style={[styles.composer, { paddingBottom: Math.max(bottom, 10) }]}><Text style={type.small}>You can't comment while you're timed out.</Text></View>;
+  }
+  return (
+    <View style={[styles.composer, { paddingBottom: Math.max(bottom, 10) }]}>
+      <Avatar uri={me?.profilePic} name={me?.userName} size={34} />
+      <TextInput
+        value={text}
+        onChangeText={setText}
+        placeholder="Add a comment"
+        placeholderTextColor={colors.muted}
+        selectionColor={colors.accent}
+        style={styles.input}
+        multiline
+        maxLength={500}
+        accessibilityLabel="Add a comment"
+      />
+      <Pressable onPress={send} disabled={!text.trim() || busy} accessibilityRole="button" accessibilityLabel="Post comment" style={[styles.send, (!text.trim() || busy) && { opacity: 0.4 }]}>
+        {busy ? <ActivityIndicator color={colors.accentInk} size="small" /> : <Icon name="arrow-up" size={18} color={colors.accentInk} />}
+      </Pressable>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  pageContainer: {
-    flex: 1,
-    backgroundColor: '#0f0f23',
-    paddingBottom: 90, // Space for bottom navigation
-  },
-  container: {
-    marginTop:30,
-    flex: 1,
-    backgroundColor: '#0f0f23',
-
-  },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: '#0f0f23',
-  },
-  loadingText: {
-    color: '#fff',
-    marginTop: 10,
-  },
-  errorContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: '#0f0f23',
-  },
-  errorText: {
-    color: '#fff',
-    fontSize: 18,
-  },
-  heroSection: {
-    height: 300,
-    position: 'relative',
-    marginTop: 75,
-  },
-  heroBackground: {
-    width: '100%',
-    height: '100%',
-    position: 'absolute',
-  },
-  heroOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.7)',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  heroContent: {
-    alignItems: 'center',
-    paddingHorizontal: 15,
-  },
-  badgeContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(0, 212, 255, 0.2)',
-    borderWidth: 1,
-    borderColor: 'rgba(0, 212, 255, 0.5)',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 25,
-    marginBottom: 20,
-  },
-  badgeIcon: {
-    fontSize: 16,
-    marginRight: 8,
-  },
-  badgeText: {
-    color: '#00d4ff',
-    fontSize: 12,
-    fontWeight: '600',
-    letterSpacing: 1,
-  },
-  heroTitle: {
-    color: '#fff',
-    fontSize: 28,
-    fontWeight: '800',
-    textAlign: 'center',
-    marginBottom: 8,
-  },
-  heroSubtitle: {
-    color: '#b8b8b8',
-    fontSize: 16,
-    fontWeight: '400',
-    marginBottom: 30,
-  },
-  heroActions: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    gap: 8,
-    marginTop: 20,
-  },
-  actionButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 25,
-    marginHorizontal: 3,
-    marginVertical: 3,
-  },
-  playButton: {
-    backgroundColor: '#00d4ff',
-  },
-  playingButton: {
-    backgroundColor: '#ff6b6b',
-  },
-  profileButton: {
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    borderWidth: 2,
-    borderColor: 'rgba(255, 255, 255, 0.3)',
-  },
-  shareButton: {
-    backgroundColor: 'rgba(102, 126, 234, 0.2)',
-    borderColor: 'rgba(102, 126, 234, 0.4)',
-  },
-  downloadButton: {
-    backgroundColor: '#00d4ff',
-  },
-  analyticsButton: {
-    backgroundColor: '#ff6b6b',
-  },
-  deleteButton: {
-    backgroundColor: '#ff6b6b',
-  },
-  actionIcon: {
-    fontSize: 14,
-    marginRight: 6,
-  },
-  actionText: {
-    color: '#fff',
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  audioPlayerSection: {
-    backgroundColor: 'rgba(255, 255, 255, 0.03)',
-    paddingVertical: 20,
-  },
-  audioPlayerContainer: {
-    flexDirection: 'column',
-    paddingHorizontal: 15,
-    paddingVertical: 15,
-  },
-  audioPlayerInfo: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 15,
-    width: '100%',
-  },
-  audioCover: {
-    width: 60,
-    height: 60,
-    borderRadius: 8,
-    marginRight: 12,
-  },
-  audioDetails: {
-    flex: 1,
-  },
-  audioTrackTitle: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '600',
-    marginBottom: 4,
-  },
-  audioTrackArtist: {
-    color: '#b8b8b8',
-    fontSize: 14,
-  },
-  audioPlayerControls: {
-    flexDirection: 'column',
-    alignItems: 'center',
-    width: '100%',
-    marginBottom: 10,
-  },
-  controlIcon: {
-    fontSize: 24,
-    color: '#fff',
-  },
-  progressContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    width: '100%',
-  },
-  timeDisplay: {
-    color: '#b8b8b8',
-    fontSize: 14,
-    minWidth: 45,
-    fontWeight: '500',
-  },
-  progressBar: {
-    flex: 1,
-    height: 6,
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    borderRadius: 3,
-    marginHorizontal: 10,
-    position: 'relative',
-  },
-  progressBarTouchable: {
-    flex: 1,
-    height: '100%',
-  },
-  progressFill: {
-    height: '100%',
-    backgroundColor: '#00d4ff',
-    borderRadius: 3,
-  },
-  audioPlayerVolume: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: '100%',
-  },
-  volumeButton: {
-    padding: 5,
-  },
-  volumeIcon: {
-    fontSize: 20,
-    color: '#fff',
-  },
-  mainContainer: {
-    flex: 1,
-    paddingHorizontal: 15,
-    paddingVertical: 15,
-  },
-  contentGrid: {
-    flexDirection: 'column',
-  },
-  leftColumn: {
-    flex: 1,
-    width: '100%',
-  },
-  rightColumn: {
-    flex: 1,
-    marginTop: 15,
-    width: '100%',
-  },
-  artistCard: {
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
-    borderRadius: 15,
-    padding: 15,
-    marginBottom: 15,
-  },
-  artistHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  artistAvatar: {
-    width: 55,
-    height: 55,
-    borderRadius: 27.5,
-    marginRight: 12,
-    borderWidth: 2,
-    borderColor: 'rgba(0, 212, 255, 0.5)',
-  },
-  artistInfo: {
-    flex: 1,
-  },
-  artistName: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '700',
-    marginBottom: 2,
-  },
-  artistBio: {
-    color: '#b8b8b8',
-    fontSize: 12,
-  },
-  artistStats: {
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-    gap: 8,
-  },
-  statItem: {
-    alignItems: 'center',
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    backgroundColor: 'rgba(255, 255, 255, 0.03)',
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-    flex: 1,
-    minHeight: 50,
-    justifyContent: 'center',
-  },
-  statNumber: {
-    color: '#00d4ff',
-    fontSize: 16,
-    fontWeight: '700',
-    marginBottom: 2,
-  },
-  statLabel: {
-    color: '#b8b8b8',
-    fontSize: 10,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  trackDetailsCard: {
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
-    borderRadius: 15,
-    padding: 20,
-    marginBottom: 15,
-  },
-  cardTitle: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '700',
-    marginBottom: 15,
-    borderBottomWidth: 2,
-    borderBottomColor: 'rgba(0, 212, 255, 0.3)',
-    paddingBottom: 8,
-  },
-  detailGrid: {
-    gap: 15,
-  },
-  detailItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 15,
-    backgroundColor: 'rgba(255, 255, 255, 0.03)',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.05)',
-    marginBottom: 15,
-  },
-  detailIconContainer: {
-    width: 40,
-    height: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(0, 212, 255, 0.1)',
-    borderRadius: 10,
-    marginRight: 15,
-  },
-  detailIcon: {
-    fontSize: 20,
-    textAlign: 'center',
-  },
-  detailContent: {
-    flex: 1,
-  },
-  detailLabel: {
-    color: '#b8b8b8',
-    fontSize: 12,
-    marginBottom: 3,
-    textTransform: 'uppercase',
-    letterSpacing: 1,
-  },
-  detailValue: {
-    color: '#fff',
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  downloadTrackBtn: {
-    backgroundColor: '#00d4ff',
-    paddingHorizontal: 6,
-    paddingVertical: 8,
-    borderRadius: 8,
-    marginTop: 5,
-    width:110,
-  },
-  downloadTrackBtnText: {
-    color: '#fff',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  tagsCard: {
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
-    borderRadius: 15,
-    padding: 20,
-    marginBottom: 15,
-  },
-  tagsCloud: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  tagPill: {
-    color: '#fff',
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 20,
-    fontSize: 12,
-    fontWeight: '500',
-  },
-  genreTag: {
-    backgroundColor: 'rgba(0, 212, 255, 0.2)',
-    color: '#00d4ff',
-    borderWidth: 1,
-    borderColor: 'rgba(0, 212, 255, 0.3)',
-  },
-  featureTag: {
-    backgroundColor: 'rgba(255, 107, 107, 0.2)',
-    color: '#ff6b6b',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 107, 107, 0.3)',
-  },
-  contentNav: {
-    flexDirection: 'row',
-    marginBottom: 15,
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-    borderRadius: 10,
-    padding: 4,
-  },
-  navTab: {
-    flex: 1,
-    paddingVertical: 10,
-    alignItems: 'center',
-    borderRadius: 8,
-  },
-  activeNavTab: {
-    backgroundColor: '#00d4ff',
-  },
-  disabledNavTab: {
-    opacity: 0.5,
-  },
-  navTabText: {
-    color: '#b8b8b8',
-    fontSize: 14,
-    fontWeight: '500',
-  },
-  activeNavTabText: {
-    color: '#fff',
-  },
-  disabledNavTabText: {
-    color: '#b8b8b8',
-  },
-  tabContent: {
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
-    borderRadius: 15,
-    padding: 20,
-  },
-  overviewSection: {
-    gap: 20,
-  },
-  sectionTitle: {
-    color: '#fff',
-    fontSize: 18,
-    fontWeight: '700',
-    marginBottom: 10,
-  },
-  trackDescription: {
-    color: '#b8b8b8',
-    fontSize: 14,
-    lineHeight: 20,
-    marginBottom: 15,
-  },
-  trackMetrics: {
-    flexDirection: 'column',
-    gap: 10,
-  },
-  metricCard: {
-    width: '100%',
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
-    borderRadius: 12,
-    padding: 15,
-    alignItems: 'center',
-  },
-  metricIcon: {
-    fontSize: 24,
-    marginBottom: 8,
-  },
-  metricContent: {
-    alignItems: 'center',
-  },
-  metricValue: {
-    color: '#b8b8b8',
-    fontSize: 14,
-    marginBottom: 5,
-  },
-  metricLabel: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  communityCard: {
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
-    borderRadius: 15,
-    padding: 20,
-    marginBottom: 15,
-  },
-  subsectionTitle: {
-    color: '#fff',
-    fontSize: 15,
-    fontWeight: '600',
-    marginBottom: 10,
-  },
-  likesSection: {
-    marginBottom: 15,
-  },
-  likeButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#ff6b6b',
-    paddingVertical: 12,
-    paddingHorizontal: 24,
-    borderRadius: 25,
-    marginTop: 8,
-    borderWidth: 2,
-    borderColor: 'rgba(255, 107, 107, 0.3)',
-  },
-  likeIcon: {
-    fontSize: 20,
-    marginRight: 8,
-  },
-  likeText: {
-    color: '#fff',
-    fontSize: 15,
-    fontWeight: '600',
-  },
-  commentsSection: {
-    gap: 10,
-  },
-  commentsList: {
-    gap: 15,
-  },
-  commentsLoading: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 20,
-  },
-  commentItem: {
-    flexDirection: 'row',
-    gap: 15,
-    paddingVertical: 15,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.05)',
-  },
-  commentAvatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(0, 212, 255, 0.1)',
-  },
-  commentContent: {
-    flex: 1,
-  },
-  commentHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 5,
-  },
-  commentUsername: {
-    color: '#00d4ff',
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  commentHeaderRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  commentTime: {
-    color: '#b8b8b8',
-    fontSize: 12,
-  },
-  deleteCommentBtn: {
-    padding: 5,
-  },
-  deleteCommentIcon: {
-    fontSize: 14,
-    color: '#FF3B30',
-  },
-  commentText: {
-    color: '#fff',
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  noComments: {
-    alignItems: 'center',
-    paddingVertical: 30,
-  },
-  noCommentsText: {
-    color: '#b8b8b8',
-    fontSize: 14,
-    fontStyle: 'italic',
-  },
-  loadMoreSection: {
-    alignItems: 'center',
-    paddingVertical: 15,
-  },
-  loadMoreBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#00d4ff',
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-    borderRadius: 25,
-    gap: 8,
-  },
-  loadMoreIcon: {
-    fontSize: 16,
-    color: '#fff',
-  },
-  loadMoreText: {
-    color: '#fff',
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  addComment: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: 10,
-    marginTop: 15,
-  },
-  commentInput: {
-    flex: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
-    borderRadius: 10,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    color: '#fff',
-    fontSize: 14,
-    maxHeight: 100,
-  },
-  commentBtn: {
-    backgroundColor: '#00d4ff',
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    borderRadius: 10,
-  },
-  commentBtnText: {
-    color: '#fff',
-    fontSize: 14,
-    fontWeight: '600',
-  },
+  artTitle: { color: 'rgba(255,255,255,0.92)', fontSize: 28, fontWeight: '800', letterSpacing: -0.5, fontFamily: fonts.display },
+  by: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40 },
+  statsRow: { flexDirection: 'row', alignItems: 'center', marginHorizontal: -10, borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  stat: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, minHeight: 44 },
+  statText: { color: colors.text2, fontSize: 13, fontWeight: '500', fontFamily: fonts.w500 },
+  tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  tier: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: radius.md, borderWidth: 1, borderColor: colors.borderStrong, backgroundColor: colors.surface2 },
+  price: { color: colors.premium, fontSize: 16, fontWeight: '700', fontFamily: fonts.w700 },
+  listener: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 40 },
+  upsell: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: radius.md, backgroundColor: colors.premiumSoft },
+  comment: { flexDirection: 'row', gap: 10, paddingHorizontal: space[4], paddingVertical: 10 },
+  commentMore: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', marginTop: -6 },
+  composer: { flexDirection: 'row', alignItems: 'flex-end', gap: 10, paddingHorizontal: space[4], paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, backgroundColor: colors.bar },
+  input: { flex: 1, maxHeight: 110, minHeight: 40, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 10, borderRadius: 20, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.borderStrong, color: colors.text, fontSize: 15, fontFamily: fonts.w400 },
+  send: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
 });
-

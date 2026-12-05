@@ -1,0 +1,276 @@
+/* Admin page: builds on SalesPages.css */
+
+.fm-admin__section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fm-space-3);
+}
+
+.fm-admin__reports {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  /* Each report is its own card, with clear space between them */
+  gap: var(--fm-space-4);
+}
+
+.fm-admin__report {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fm-space-2);
+  padding: var(--fm-space-4);
+  border: 1px solid var(--fm-border-strong, var(--fm-border));
+  border-radius: var(--fm-radius-lg);
+  background: var(--fm-surface-2);
+}
+
+/* Who and when sits apart from the report's content */
+.fm-admin__report-head {
+  padding-bottom: var(--fm-space-3);
+  margin-bottom: var(--fm-space-1);
+  border-bottom: 1px solid var(--fm-border);
+}
+
+.fm-admin__report-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--fm-space-3);
+}
+
+.fm-admin__reason {
+  margin: 0;
+}
+
+.fm-admin__details,
+.fm-admin__note {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.fm-admin__details {
+  margin: 0;
+  padding: var(--fm-space-3);
+  border-left: 3px solid var(--fm-border);
+  color: var(--fm-muted);
+}
+
+.fm-admin__close {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fm-space-2);
+}
+
+.fm-admin__subhead {
+  margin: var(--fm-space-4) 0 0;
+  font-size: var(--fm-text-base);
+}
+
+.fm-admin__stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: var(--fm-space-4);
+}
+
+.fm-admin__stats div {
+  display: flex;
+  flex-direction: column;
+}
+
+.fm-admin__stats strong {
+  font-family: var(--fm-font-display);
+  font-size: var(--fm-text-xl);
+}
+
+.fm-admin__stats span {
+  color: var(--fm-muted);
+  font-size: var(--fm-text-sm);
+}
+
+/* Admins need the whole title, not an ellipsis */
+.fm-admin .fm-sales__item-title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  /* Text gets its own line; amount and button sit underneath */
+  .fm-admin .fm-sales__item .fm-sales__item-meta {
+    flex: 1 1 100%;
+  }
+}
+
+.fm-admin__tool {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fm-space-3);
+  padding-top: var(--fm-space-4);
+  border-top: 1px solid var(--fm-border);
+}
+
+.fm-admin__search {
+  display: flex;
+  gap: var(--fm-space-2);
+}
+
+.fm-admin__search .fm-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.fm-admin__person {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fm-space-2);
+  padding: var(--fm-space-3);
+  border: 1px solid var(--fm-border);
+  border-radius: var(--fm-radius-md);
+}
+
+.fm-admin__person p {
+  margin: 0;
+}
+
+.fm-admin__select {
+  width: auto;
+}
+
+.fm-admin__pill--warn {
+  color: var(--fm-danger);
+}
+
+.fm-admin__confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fm-space-2);
+  padding: var(--fm-space-3);
+  border: 1px solid rgba(242, 139, 139, 0.35);
+  border-radius: var(--fm-radius-md);
+}
+
+.fm-admin__confirm p,
+.fm-admin__done {
+  margin: 0;
+}
+
+.fm-admin__done {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--fm-space-2);
+}
+
+.fm-admin__history {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--fm-space-1);
+  font-size: var(--fm-text-sm);
+  overflow-wrap: anywhere;
+}
+
+.fm-admin__snapshot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fm-space-2);
+  padding: var(--fm-space-3);
+  background: var(--fm-surface);
+  border-radius: var(--fm-radius-md);
+}
+
+.fm-admin__snapshot p {
+  margin: 0;
+}
+
+.fm-admin__images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fm-space-2);
+}
+
+.fm-admin__images img {
+  display: block;
+  width: 96px;
+  height: 96px;
+  object-fit: cover;
+  border-radius: var(--fm-radius-md);
+}
+
+.fm-admin__images img.is-banner {
+  width: 240px;
+  max-width: 100%;
+}
+
+.fm-admin__context {
+  list-style: none;
+  margin: 0;
+  padding: var(--fm-space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--fm-space-2);
+  background: var(--fm-surface);
+  border-radius: var(--fm-radius-md);
+  font-size: var(--fm-text-sm);
+}
+
+.fm-admin__context li.is-reported {
+  padding-left: var(--fm-space-2);
+  border-left: 3px solid var(--fm-danger);
+}
+
+/* Bug report screenshot (a link that expires after 15 minutes; reload the page for a fresh one) */
+.fm-admin__screenshot img {
+  display: block;
+  max-width: min(100%, 360px);
+  max-height: 320px;
+  border: 1px solid var(--fm-border);
+  border-radius: var(--fm-radius-md);
+  object-fit: contain;
+}
+
+/* Reported content: what's been done so far (the report stays open until closed) */
+.fm-admin__taken {
+  list-style: none;
+  margin: 0;
+  padding: var(--fm-space-2) var(--fm-space-3);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  text-align: left;
+  border-radius: var(--fm-radius-md);
+  background: var(--fm-surface);
+}
+
+.fm-admin__taken li {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  gap: var(--fm-space-2);
+  color: var(--fm-text);
+}
+
+.fm-admin__taken svg {
+  color: var(--fm-accent);
+  flex: none;
+}
+
+/* Launch: the "FeatureMe is live" email */
+.fm-admin__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fm-space-2);
+}
+
+.fm-admin__notice {
+  margin: 0;
+  padding: var(--fm-space-2) var(--fm-space-3);
+  border-radius: var(--fm-radius-md);
+  background: var(--fm-surface-2);
+}

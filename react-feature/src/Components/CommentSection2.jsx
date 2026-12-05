@@ -1,6 +1,10 @@
-import React, { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import api, { getCurrentUser } from "../services/AuthService";
 import { deleteComment } from "../services/PostsService";
+import { adminDeleteComment } from "../services/AdminService";
+import ReportButton from "./ReportButton";
+import { useBlocked } from "../services/blocks";
+import Icon from "./ui/Icon";
 import "./CommentSection2.css";
 
 function CommentSection2({ 
@@ -28,13 +32,11 @@ function CommentSection2({
   const [replyInput, setReplyInput] = useState("");
   const [commentReactions, setCommentReactions] = useState({});
   const [showReactionPicker, setShowReactionPicker] = useState(null);
-  const [isTyping, setIsTyping] = useState(false);
   const [typingUsers, setTypingUsers] = useState([]);
   
   const pageSize = 10;
   const inputRef = useRef(null);
   const replyInputRef = useRef(null);
-  const typingTimeoutRef = useRef(null);
 
   // Available reaction emojis
   const reactions = ['❤️', '👍', '😂', '😮', '😢', '🔥', '💯', '👏'];
@@ -51,26 +53,7 @@ function CommentSection2({
     setTotalComments(totalCommentsFromPost);
   }, [totalCommentsFromPost]);
 
-  // Handle typing indicator
-  useEffect(() => {
-    if (commentInput.trim()) {
-      setIsTyping(true);
-      if (typingTimeoutRef.current) {
-        clearTimeout(typingTimeoutRef.current);
-      }
-      typingTimeoutRef.current = setTimeout(() => {
-        setIsTyping(false);
-      }, 1000);
-    } else {
-      setIsTyping(false);
-    }
 
-    return () => {
-      if (typingTimeoutRef.current) {
-        clearTimeout(typingTimeoutRef.current);
-      }
-    };
-  }, [commentInput]);
 
   // Load paginated comments
   const loadPaginatedComments = async (page = 0, append = false) => {
@@ -123,7 +106,6 @@ function CommentSection2({
       // Optimistic update
       onAddComment(newComment);
       setCommentInput("");
-      setIsTyping(false);
       
       try {
         await api.post(`/posts/add/comment/${postId}`, commentInput, {
@@ -198,6 +180,16 @@ function CommentSection2({
   //   }
   // };
 
+  // Comments by people you've blocked aren't shown
+  const blocked = useBlocked();
+  const visibleComments = ((showAllComments ? paginatedComments : comments) || []).filter((c) => !blocked.has(c.userName));
+
+  const deleteLabel = (comment) => {
+    if (currentUser.userName === comment.userName) return "Delete your comment";
+    if (postAuthor && currentUser.userName === postAuthor.userName) return "Delete comment (as post author)";
+    return `Delete @${comment.userName}'s comment (admin)`;
+  };
+
   const handleDeleteComment = async (comment) => {
     if (!currentUser || !comment.id) {
       console.error('Cannot delete comment: missing user or comment ID');
@@ -207,7 +199,11 @@ function CommentSection2({
     setDeletingComment(comment.id);
     
     try {
-      await deleteComment(comment.id);
+      const mayDelete = currentUser.userName === comment.userName
+        || (postAuthor && currentUser.userName === postAuthor.userName);
+      // Admins can delete anyone's comment (logged on the admin page)
+      if (mayDelete) await deleteComment(comment.id);
+      else await adminDeleteComment(comment.id, "");
       
       const postRes = await api.get(`/posts/get/id/${postId}`);
       if (postRes.data && postRes.data.comments) {
@@ -254,7 +250,7 @@ function CommentSection2({
           <a href={`/profile/${comment.userName}`}>
             <img 
               className="cs2-avatar" 
-              src={comment.profilePic || "https://randomuser.me/api/portraits/men/32.jpg"} 
+              src={comment.profilePic || "/dpp.jpg"} 
               alt={comment.userName} 
             />
           </a>
@@ -309,14 +305,18 @@ function CommentSection2({
                 </button>
               )} */}
               
-              {currentUser && comment.id && (currentUser.userName === comment.userName || (postAuthor && currentUser.userName === postAuthor.userName)) && (
+              {currentUser && comment.id && currentUser.userName !== comment.userName && (
+                <ReportButton type="COMMENT" targetId={comment.id} subject={`@${comment.userName}'s comment`} iconOnly />
+              )}
+              {currentUser && comment.id && (currentUser.userName === comment.userName || (postAuthor && currentUser.userName === postAuthor.userName) || currentUser.admin) && (
                 <button
                   className="cs2-delete-btn"
                   onClick={() => handleDeleteComment(comment)}
                   disabled={deletingComment === comment.id}
-                  title={currentUser.userName === comment.userName ? "Delete your comment" : "Delete comment (as post author)"}
+                  title={deleteLabel(comment)}
+                  aria-label={deleteLabel(comment)}
                 >
-                  {deletingComment === comment.id ? '...' : '🗑️'}
+                  {deletingComment === comment.id ? '...' : <Icon name="trash" size={16} />}
                 </button>
               )}
             </div>
@@ -390,7 +390,7 @@ function CommentSection2({
       <div className="cs2-section-header">
         <div className="cs2-header-left">
           <h3 className="cs2-section-title">
-            <span className="cs2-icon">💬</span>
+            <Icon name="message" size={18} className="cs2-icon" />
             Comments
           </h3>
           <span className="cs2-count">{totalComments || comments?.length || 0}</span>
@@ -405,29 +405,18 @@ function CommentSection2({
               {showAllComments ? 'Show Recent' : `View All ${totalComments}`}
             </button>
           )}
-          
-          {isTyping && (
-            <div className="cs2-typing-indicator">
-              <span className="cs2-typing-dots">
-                <span></span>
-                <span></span>
-                <span></span>
-              </span>
-              <span className="cs2-typing-text">Someone is typing...</span>
-            </div>
-          )}
         </div>
       </div>
       
       <div className="cs2-section-body">
         <div className="cs2-comments-list" style={{ maxHeight }}>
-          {(showAllComments ? paginatedComments : comments) && (showAllComments ? paginatedComments : comments).length > 0 ? (
-            (showAllComments ? paginatedComments : comments).map((comment, index) => 
+          {visibleComments.length > 0 ? (
+            visibleComments.map((comment, index) => 
               comment && comment.userName && comment.comment ? renderComment(comment, index) : null
             )
           ) : (
             <div className="cs2-no-comments">
-              <div className="cs2-no-comments-icon">💭</div>
+              
               <h4>No comments yet</h4>
               <p>Be the first to share your thoughts!</p>
             </div>
@@ -455,6 +444,11 @@ function CommentSection2({
       </div>
       
       <div className="cs2-section-footer">
+        {!currentUser ? (
+          <p className="cs2-login-prompt">
+            <a href="/login">Log in</a> or <a href="/signup">sign up</a> to comment.
+          </p>
+        ) : (
         <form className="cs2-add-comment-form" onSubmit={handleComment}>
           <div className="cs2-input-container">
             <div className="cs2-input-wrapper">
@@ -488,11 +482,12 @@ function CommentSection2({
               className="cs2-send-btn" 
               disabled={!commentInput.trim()}
             >
-              <span className="cs2-send-icon">➤</span>
+              
               Post
             </button>
           </div>
         </form>
+        )}
       </div>
     </div>
   );

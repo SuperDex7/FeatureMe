@@ -5,6 +5,9 @@ on:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+  # "Run workflow" button (Actions > Deploy to AWS EC2): redeploys main, e.g. after
+  # changing the LAUNCH_AT variable or a secret, without pushing code.
+  workflow_dispatch:
 
 env:
   AWS_REGION: us-east-2
@@ -13,9 +16,27 @@ env:
   ECR_REPOSITORY_FRONTEND: featureme-frontend
 
 jobs:
-  build-and-deploy:
+  # Pull requests: only check that both images build. No AWS credentials, no image
+  # push and no deploy, so opening a PR can never change production.
+  build:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Build backend image
+      run: docker build -t featureme-backend:pr FeatureMe
+
+    - name: Build frontend image
+      run: docker build -t featureme-frontend:pr react-feature
+
+  # Pushes to main (merges): build, push to ECR and deploy to EC2.
+  build-and-deploy:
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+
     steps:
     - name: Checkout code
       uses: actions/checkout@v4
@@ -89,14 +110,27 @@ jobs:
               - STRIPE_API_KEY=${{ secrets.STRIPE_API_KEY }}
               - STRIPE_SECRET_KEY=${{ secrets.STRIPE_SECRET_KEY }}
               - STRIPE_WEBHOOK_SECRET=${{ secrets.STRIPE_WEBHOOK_SECRET }}
+              - STRIPE_CONNECT_WEBHOOK_SECRET=${{ secrets.STRIPE_CONNECT_WEBHOOK_SECRET }}
               - RESEND_API_KEY=${{ secrets.RESEND_API_KEY }}
               - APPLE_SHARED_SECRET=${{ secrets.APPLE_SHARED_SECRET }}
+              - APPLE_SIGNIN_SERVICES_ID=${{ secrets.APPLE_SIGNIN_SERVICES_ID }}
+              - APPLE_SIGNIN_TEAM_ID=${{ secrets.APPLE_SIGNIN_TEAM_ID }}
+              - APPLE_SIGNIN_KEY_ID=${{ secrets.APPLE_SIGNIN_KEY_ID }}
+              - APPLE_SIGNIN_PRIVATE_KEY=${{ secrets.APPLE_SIGNIN_PRIVATE_KEY }}
+              - GOOGLE_SIGNIN_IOS_CLIENT_ID=${{ secrets.GOOGLE_SIGNIN_IOS_CLIENT_ID }}
+              - GOOGLE_SIGNIN_WEB_CLIENT_ID=${{ secrets.GOOGLE_SIGNIN_WEB_CLIENT_ID }}
               - AWS_ACCESSKEYID=${{ secrets.AWS_ACCESSKEYID }}
               - AWS_SECRETACCESSKEY=${{ secrets.AWS_SECRETACCESSKEY }}
               - AWS_REGION=${{ env.AWS_REGION }}
               - AWS_S3BUCKET=${{ secrets.AWS_S3BUCKET }}
               - ALLOWED_ORIGINS=${{ secrets.ALLOWED_ORIGINS }}
               - FRONTEND_URL=${{ secrets.FRONTEND_URL }}
+              - REPORTS_EMAIL=${{ secrets.REPORTS_EMAIL }}
+              - ADMIN_USER_IDS=${{ secrets.ADMIN_USER_IDS }}
+              # Launch: Monday Dec 14 2026, 12 PM Central. To open earlier/later, set the LAUNCH_AT
+              # repository variable (Settings > Secrets and variables > Actions > Variables) and redeploy.
+              - LAUNCH_AT=${{ vars.LAUNCH_AT || '2026-12-14T18:00:00Z' }}
+              - EARLY_ACCESS_USER_IDS=${{ secrets.EARLY_ACCESS_USER_IDS }}
               - REDIS_HOST=${{ secrets.REDIS_HOST }}
               - REDIS_PORT=${{ secrets.REDIS_PORT }}
               - REDIS_PASSWORD=${{ secrets.REDIS_PASSWORD }}
@@ -118,7 +152,7 @@ jobs:
             restart: unless-stopped
         
           nginx:
-            image: nginx:1.27-alpine
+            image: nginx:1.30-alpine
             depends_on:
               - app
               - frontend
@@ -129,6 +163,7 @@ jobs:
             volumes:
               - ./docker/nginx.conf:/etc/nginx/nginx.conf:ro
               - /etc/letsencrypt:/etc/letsencrypt:ro
+              - /var/www/certbot:/var/www/certbot:ro
             restart: unless-stopped
         
         volumes:
@@ -147,6 +182,10 @@ jobs:
         events {}
 
         http {
+            # Brute-force protection for login and password reset, per client IP
+            limit_req_zone $binary_remote_addr zone=auth:10m rate=10r/m;
+            limit_req_status 429;
+
             upstream backend {
                 server app:8080;
             }
@@ -155,19 +194,26 @@ jobs:
                 server frontend:80;
             }
 
-            # Redirect HTTP to HTTPS
+            # HTTP: Let's Encrypt renewal checks (scripts/renew-certs.sh), everything else to HTTPS
             server {
                 listen 80;
                 server_name featureme.co www.featureme.co;
-                client_max_body_size 150m;
-                return 301 https://$server_name$request_uri;
+                client_max_body_size 420m;
+
+                location /.well-known/acme-challenge/ {
+                    root /var/www/certbot;
+                }
+
+                location / {
+                    return 301 https://$host$request_uri;
+                }
             }
 
             # HTTPS server
             server {
                 listen 443 ssl http2;
                 server_name featureme.co www.featureme.co;
-                client_max_body_size 150m;
+                client_max_body_size 420m;
                 # SSL certificates
                 ssl_certificate /etc/letsencrypt/live/featureme.co/fullchain.pem;
                 ssl_certificate_key /etc/letsencrypt/live/featureme.co/privkey.pem;
@@ -177,9 +223,26 @@ jobs:
                 ssl_ciphers ECDHE-RSA-AES256-GCM-SHA512:DHE-RSA-AES256-GCM-SHA512:ECDHE-RSA-AES256-GCM-SHA384:DHE-RSA-AES256-GCM-SHA384;
                 ssl_prefer_server_ciphers off;
 
+                # Security headers on every response (the HTTP block above only redirects).
+                # HSTS: browsers only use HTTPS for featureme.co for a year (cert renewal runs automatically).
+                server_tokens off;
+                add_header Strict-Transport-Security \"max-age=31536000\" always;
+                add_header Referrer-Policy \"strict-origin-when-cross-origin\" always;
+                add_header Permissions-Policy \"camera=(), microphone=(), geolocation=()\" always;
+
                 # Frontend
                 location / {
                     proxy_pass http://frontend;
+                    proxy_set_header Host $host;
+                    proxy_set_header X-Real-IP $remote_addr;
+                    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                    proxy_set_header X-Forwarded-Proto https;
+                }
+
+                # Login and password reset: strict per-IP limit (signup availability checks are not included)
+                location ~ ^/api/user/auth/(login|forgot-password|verify-reset-code|reset-password)$ {
+                    limit_req zone=auth burst=5 nodelay;
+                    proxy_pass http://backend;
                     proxy_set_header Host $host;
                     proxy_set_header X-Real-IP $remote_addr;
                     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -216,4 +279,4 @@ jobs:
           --instance-ids "${{ secrets.EC2_INSTANCE_ID }}" \
           --document-name "AWS-RunShellScript" \
           --comment "Deploy application" \
-          --parameters 'commands=["cd /home/ubuntu/FeatureMe","aws ecr get-login-password --region ${{ env.AWS_REGION }} | docker login --username AWS --password-stdin ${{ env.ECR_REGISTRY }}","docker-compose -f docker-compose.prod.yml down --remove-orphans","docker-compose -f docker-compose.prod.yml pull","docker-compose -f docker-compose.prod.yml up -d","docker image prune -f"]'
+          --parameters 'commands=["cd /home/ubuntu/FeatureMe","aws ecr get-login-password --region ${{ env.AWS_REGION }} | docker login --username AWS --password-stdin ${{ env.ECR_REGISTRY }}","docker-compose -f docker-compose.prod.yml down --remove-orphans","docker-compose -f docker-compose.prod.yml pull","mkdir -p /var/www/certbot","docker-compose -f docker-compose.prod.yml up -d","docker image prune -f","sleep 20","./scripts/renew-certs.sh || echo Certificate check failed, see above"]'

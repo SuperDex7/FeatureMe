@@ -1,5 +1,6 @@
 package Feat.FeatureMe.Controller;
 
+import Feat.FeatureMe.config.AuthUtils;
 import Feat.FeatureMe.Dto.UserRelationDTO;
 import Feat.FeatureMe.Dto.UserRelationSummaryDTO;
 import Feat.FeatureMe.Entity.User;
@@ -19,6 +20,12 @@ public class UserRelationController {
     
     private final UserRelationService userRelationService;
     private final UserService userService;
+    private Feat.FeatureMe.Service.BlockService blocks;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setBlocks(Feat.FeatureMe.Service.BlockService blocks) {
+        this.blocks = blocks;
+    }
     
     public UserRelationController(UserRelationService userRelationService, UserService userService) {
         this.userRelationService = userRelationService;
@@ -32,7 +39,7 @@ public class UserRelationController {
     public ResponseEntity<String> followUser(@PathVariable String targetUserName) {
         try {
             Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-            if (authentication == null || !authentication.isAuthenticated()) {
+            if (!AuthUtils.isLoggedIn(authentication)) {
                 return ResponseEntity.status(401).body("User not authenticated");
             }
             
@@ -40,11 +47,21 @@ public class UserRelationController {
             User currentUser = userService.findByUsernameOrEmail(email)
                 .orElseThrow(() -> new IllegalArgumentException("User not found"));
             
+            // Following needs no block between you; unfollowing always works
+            if (blocks != null && !userRelationService.isFollowing(currentUser.getUserName(), targetUserName)
+                    && blocks.blockedEitherWay(currentUser.getUserName(), targetUserName)) {
+                return ResponseEntity.status(403).body("Error: " + Feat.FeatureMe.Service.BlockService.REFUSED);
+            }
             String result = userRelationService.toggleFollow(currentUser.getUserName(), targetUserName);
             return ResponseEntity.ok(result);
             
-        } catch (Exception e) {
+        } catch (IllegalArgumentException e) {
+            // Validation messages meant for users, e.g. "Users cannot follow themselves"
             return ResponseEntity.badRequest().body("Error: " + e.getMessage());
+        } catch (Exception e) {
+            System.err.println("Error toggling follow: " + e.getMessage());
+            e.printStackTrace();
+            return ResponseEntity.internalServerError().body("Error: could not update follow. Please try again.");
         }
     }
     
@@ -55,7 +72,7 @@ public class UserRelationController {
     public ResponseEntity<Boolean> isFollowing(@PathVariable String targetUserName) {
         try {
             Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-            if (authentication == null || !authentication.isAuthenticated()) {
+            if (!AuthUtils.isLoggedIn(authentication)) {
                 return ResponseEntity.status(401).body(false);
             }
             
@@ -112,7 +129,7 @@ public class UserRelationController {
             Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
             String currentUserName = null;
             
-            if (authentication != null && authentication.isAuthenticated()) {
+            if (AuthUtils.isLoggedIn(authentication)) {
                 String email = authentication.getName();
                 User currentUser = userService.findByUsernameOrEmail(email).orElse(null);
                 if (currentUser != null) {
@@ -136,7 +153,7 @@ public class UserRelationController {
             @RequestParam(defaultValue = "10") int limit) {
         try {
             Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-            if (authentication == null || !authentication.isAuthenticated()) {
+            if (!AuthUtils.isLoggedIn(authentication)) {
                 return ResponseEntity.status(401).build();
             }
             

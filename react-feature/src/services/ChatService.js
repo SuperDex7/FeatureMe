@@ -1,5 +1,5 @@
 import api from './AuthService';
-import { wsURL } from '../config/api';
+import { currentSocket, getSocket, isSocketConnected } from './liveUpdates';
 
 // Chat Service for handling all chat-related API calls
 export const ChatService = {
@@ -58,63 +58,50 @@ export const ChatService = {
     }
 };
 
-// WebSocket Service for real-time messaging
+// Real-time chat, over the page's shared WebSocket (services/liveUpdates.js).
+// Chats you're subscribed to are subscribed again after a reconnect.
 export class ChatWebSocketService {
     constructor() {
-        this.stompClient = null;
-        this.socket = null;
+        this.release = null;
         this.subscriptions = new Map();
         this.messageHandlers = new Map();
-        this.isConnected = false;
+        this.resubscribe = () => {
+            const handlers = [...this.messageHandlers];
+            this.subscriptions.clear();
+            handlers.forEach(([chatRoomId, handler]) => this.subscribeToChat(chatRoomId, handler));
+        };
     }
 
-    // Connect to WebSocket
-    connect() {
-        return new Promise((resolve, reject) => {
-            try {
-                // Import SockJS and Stomp dynamically
-                import('sockjs-client').then(SockJS => {
-                    import('stompjs').then(Stomp => {
-                        this.socket = new SockJS.default(wsURL);
-                        this.stompClient = Stomp.default.over(this.socket);
-                        
-                        // Disable debug logging in production
-                        this.stompClient.debug = null;
-                        
-                        this.stompClient.connect({}, (frame) => {
-                            this.isConnected = true;
-                            resolve(frame);
-                        }, (error) => {
-                            console.error('WebSocket connection error:', error);
-                            this.isConnected = false;
-                            reject(error);
-                        });
-                    });
-                });
-            } catch (error) {
-                console.error('Error importing WebSocket libraries:', error);
-                reject(error);
-            }
-        });
+    get stompClient() {
+        return currentSocket();
     }
 
-    // Disconnect from WebSocket
+    get isConnected() {
+        return this.release !== null && isSocketConnected();
+    }
+
+    // Connect (shares the socket that live notifications already use)
+    async connect() {
+        if (this.release) return;
+        const { release } = await getSocket(this.resubscribe);
+        this.release = release;
+    }
+
+    // Done with chats: drop chat subscriptions; the socket stays for notifications
     disconnect() {
-        if (this.stompClient && this.isConnected) {
-            this.stompClient.disconnect(() => {
-                this.isConnected = false;
-            });
-        }
+        this.subscriptions.forEach((subscription) => {
+            try { subscription.unsubscribe(); } catch { /* socket already gone */ }
+        });
         this.subscriptions.clear();
         this.messageHandlers.clear();
+        if (this.release) this.release();
+        this.release = null;
     }
 
     // Subscribe to a chat room
     subscribeToChat(chatRoomId, messageHandler) {
-        if (!this.isConnected || !this.stompClient) {
-            console.error('WebSocket not connected');
-            return;
-        }
+        this.messageHandlers.set(chatRoomId, messageHandler);
+        if (!this.isConnected || !this.stompClient) return; // subscribed on reconnect
 
         const subscription = this.stompClient.subscribe(`/topic/chat/${chatRoomId}`, (message) => {
             try {
@@ -126,17 +113,16 @@ export class ChatWebSocketService {
         });
 
         this.subscriptions.set(chatRoomId, subscription);
-        this.messageHandlers.set(chatRoomId, messageHandler);
     }
 
     // Unsubscribe from a chat room
     unsubscribeFromChat(chatRoomId) {
         const subscription = this.subscriptions.get(chatRoomId);
         if (subscription) {
-            subscription.unsubscribe();
+            try { subscription.unsubscribe(); } catch { /* socket already gone */ }
             this.subscriptions.delete(chatRoomId);
-            this.messageHandlers.delete(chatRoomId);
         }
+        this.messageHandlers.delete(chatRoomId);
     }
 
     // Send a message to a chat room

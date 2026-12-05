@@ -21,7 +21,13 @@ public record UserDTO(
         List<CommentedOnDTO> comments,
         List<NotificationsDTO> notifications,
         int followersCount,
-        int followingCount
+        int followingCount,
+        // Only on /user/me: shows the Admin link (the server checks every admin request itself)
+        boolean admin,
+        // Only on /user/me, while you're timed out (ISO time it ends)
+        String timedOutUntil,
+        // Only on /user/me: user names you've blocked (apps hide their posts, comments, messages)
+        List<String> blocked
         
 ) {
 

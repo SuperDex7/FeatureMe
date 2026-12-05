@@ -25,7 +25,12 @@ public class UserRelationService {
     private final UserRelationRepository userRelationRepository;
     private final UserRepository userRepository;
     
-    public UserRelationService(UserRelationRepository userRelationRepository, UserRepository userRepository) {
+    private final NotificationService notificationService;
+    private final AtomicUpdates atomicUpdates;
+
+    public UserRelationService(UserRelationRepository userRelationRepository, UserRepository userRepository, NotificationService notificationService, AtomicUpdates atomicUpdates) {
+        this.notificationService = notificationService;
+        this.atomicUpdates = atomicUpdates;
         this.userRelationRepository = userRelationRepository;
         this.userRepository = userRepository;
     }
@@ -50,14 +55,14 @@ public class UserRelationService {
         
         if (existingRelation.isPresent()) {
             // Unfollow
-            userRelationRepository.deleteByFollowerUserNameAndFollowingUserNameAndStatus(
+            long removed = userRelationRepository.deleteByFollowerUserNameAndFollowingUserNameAndStatus(
                 followerUserName, followingUserName, UserRelation.RelationStatus.ACTIVE);
+            // Two unfollows at once: only the one that removed it counts
+            if (removed == 0) return "Unfollowed";
             
-            // Update counters
-            following.setFollowersCount(Math.max(0, following.getFollowersCount() - 1));
-            follower.setFollowingCount(Math.max(0, follower.getFollowingCount() - 1));
-            userRepository.save(following);
-            userRepository.save(follower);
+            // Update counters (atomic: saving whole users loses concurrent follows)
+            atomicUpdates.incUser(followingUserName, "followersCount", -1);
+            atomicUpdates.incUser(followerUserName, "followingCount", -1);
             
             // Remove notification
             removeFollowNotification(following, followerUserName);
@@ -74,13 +79,16 @@ public class UserRelationService {
                 following.getProfilePic()
             );
             
-            userRelationRepository.save(newRelation);
+            try {
+                userRelationRepository.save(newRelation);
+            } catch (org.springframework.dao.DuplicateKeyException e) {
+                // Two follows at once (double tap): the other one counted it
+                return "Followed";
+            }
             
-            // Update counters
-            following.setFollowersCount(following.getFollowersCount() + 1);
-            follower.setFollowingCount(follower.getFollowingCount() + 1);
-            userRepository.save(following);
-            userRepository.save(follower);
+            // Update counters (atomic: saving whole users loses concurrent follows)
+            atomicUpdates.incUser(followingUserName, "followersCount", 1);
+            atomicUpdates.incUser(followerUserName, "followingCount", 1);
             
             // Add notification
             addFollowNotification(following, followerUserName);
@@ -89,6 +97,11 @@ public class UserRelationService {
         }
     }
     
+    /** Stops A following B if they do (used when blocking) */
+    public void unfollowIfFollowing(String followerUserName, String followingUserName) {
+        if (isFollowing(followerUserName, followingUserName)) toggleFollow(followerUserName, followingUserName);
+    }
+
     /**
      * Check if user A follows user B
      */
@@ -262,41 +275,13 @@ public class UserRelationService {
      * Add follow notification
      */
     private void addFollowNotification(User following, String followerUserName) {
-        NotificationsDTO notification = new NotificationsDTO(
-            null, followerUserName, "Started Following You!", Instant.now(), NotificationsDTO.NotiType.PROFILE);
-        
-        if (following.getNotifications() == null) {
-            following.setNotifications(new ArrayList<>());
-        }
-        
-        following.getNotifications().add(notification);
-        cleanupNotifications(following);
-        userRepository.save(following);
+        notificationService.notify(following.getUserName(), null, followerUserName, "Started Following You!", NotificationsDTO.NotiType.PROFILE, PushService.Kind.FOLLOWS);
     }
     
     /**
      * Remove follow notification
      */
     private void removeFollowNotification(User following, String followerUserName) {
-        if (following.getNotifications() != null) {
-            following.getNotifications().removeIf(notification ->
-                notification.userName().equals(followerUserName) &&
-                notification.noti().equals("Started Following You!")
-            );
-            userRepository.save(following);
-        }
-    }
-    
-    
-    
-    /**
-     * Cleanup notifications if they exceed 30
-     */
-    private void cleanupNotifications(User user) {
-        List<NotificationsDTO> notifications = user.getNotifications();
-        if (notifications != null && notifications.size() > 30) {
-            notifications.sort((n1, n2) -> n1.time().compareTo(n2.time()));
-            notifications.subList(0, notifications.size() - 30).clear();
-        }
+        notificationService.removeFollow(following.getUserName(), followerUserName);
     }
 }

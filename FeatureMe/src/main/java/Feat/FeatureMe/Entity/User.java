@@ -42,11 +42,31 @@ public class User implements UserDetails{
     private String stripeCustomerId;
     private String stripeSubscriptionId;
     @Indexed
-    private String subscriptionStatus; // active, canceled, past_due, etc.
+    private String subscriptionStatus; // Stripe: active, cancel_at_period_end, canceled, ... (App Store status is appleSubscriptionStatus)
     
     // Apple IAP-related fields
     @Indexed
     private String appleOriginalTransactionId; // Unique subscription identifier (stays same across renewals)
+    private String appleSubscriptionStatus; // App Store: active, cancel_at_period_end, grace_period, billing_retry, expired, refunded, revoked
+    private Long appleNotificationSignedAt; // signedDate of the newest App Store notification applied (older ones are ignored)
+
+    // Sign in with Apple (see AppleSignInService). appleId is Apple's permanent id for this person.
+    private String appleId;
+    private String appleRefreshToken; // only for revoking the link when the account is deleted
+    private String appleClientId; // which FeatureMe sign-in it came from: the app's bundle id or the website's Services ID
+    // Sign in with Google (see GoogleSignInService): Google's permanent id for this person
+    private String googleId;
+    // Made with Sign in with Apple or Google and no password chosen yet (the stored one is random)
+    private boolean noPassword;
+    // We know this email is theirs: they typed the emailed code at sign-up or in a password reset,
+    // or Apple / Google confirmed it. Only then may Apple / Google sign-in join this account by email.
+    // Accounts from before 2026-12 don't have it until they do one of those.
+    private boolean emailConfirmed;
+
+    // Selling (Stripe Connect Express account that receives sale payouts)
+    @Indexed
+    private String stripeConnectAccountId;
+    private boolean sellerReady; // Stripe can send this account money (transfers capability active)
 
     private int followersCount = 0;
     private int followingCount = 0;
@@ -63,8 +83,6 @@ public class User implements UserDetails{
     @Indexed
     private List<String> featuredOn;
     @Indexed
-    private List<String> likedPosts;
-    @Indexed
     private List<String> posts;
     @Indexed
     private List<String> chats;
@@ -73,6 +91,15 @@ public class User implements UserDetails{
     @CreatedDate
     @Indexed
     private Instant createdAt;
+    // Moderation (set by admins with single-field updates)
+    private Instant timedOutUntil;
+    private String timeoutReason;
+    private String banReason;
+    private Instant bannedAt;
+    private String roleBeforeBan;
+    // Signed up before launch ("reserved" their name); gets the "We're live" email once
+    private Instant reservedAt;
+    private Instant launchEmailSentAt;
 
     public User() { }
    
@@ -91,7 +118,6 @@ public class User implements UserDetails{
                 List<String> badges,
                 List<String> demo,
                 List<String> featuredOn,
-                List<String> likedPosts,
                 List<String> posts,
                 List<String> chats,
                 List<NotificationsDTO> notifications,
@@ -110,7 +136,6 @@ public class User implements UserDetails{
         this.badges = badges;
         this.demo = demo;
         this.featuredOn = featuredOn;   
-        this.likedPosts = likedPosts;
         this.posts = posts;
         this.chats = chats;
         this.notifications = notifications;
@@ -187,6 +212,22 @@ public class User implements UserDetails{
 
     public void setAppleOriginalTransactionId(String appleOriginalTransactionId) {
         this.appleOriginalTransactionId = appleOriginalTransactionId;
+    }
+
+    public String getAppleSubscriptionStatus() {
+        return appleSubscriptionStatus;
+    }
+
+    public void setAppleSubscriptionStatus(String appleSubscriptionStatus) {
+        this.appleSubscriptionStatus = appleSubscriptionStatus;
+    }
+
+    public Long getAppleNotificationSignedAt() {
+        return appleNotificationSignedAt;
+    }
+
+    public void setAppleNotificationSignedAt(Long appleNotificationSignedAt) {
+        this.appleNotificationSignedAt = appleNotificationSignedAt;
     }
 
     public int getFollowersCount() {
@@ -281,13 +322,6 @@ public class User implements UserDetails{
         this.featuredOn = featuredOn;
     }
 
-    public List<String> getLikedPosts() {
-        return likedPosts;
-    }
-
-    public void setLikedPosts(List<String> likedPosts) {
-        this.likedPosts = likedPosts;
-    }
 
     public List<String> getPosts() {
         return posts;
@@ -305,6 +339,22 @@ public class User implements UserDetails{
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public Instant getReservedAt() {
+        return reservedAt;
+    }
+
+    public void setReservedAt(Instant reservedAt) {
+        this.reservedAt = reservedAt;
+    }
+
+    public Instant getLaunchEmailSentAt() {
+        return launchEmailSentAt;
+    }
+
+    public void setLaunchEmailSentAt(Instant launchEmailSentAt) {
+        this.launchEmailSentAt = launchEmailSentAt;
     }
 
     public List<CommentedOnDTO> getComments() {
@@ -361,4 +411,44 @@ public class User implements UserDetails{
     public String getUsername() {
         return email;
     }
+
+    public String getStripeConnectAccountId() {
+        return stripeConnectAccountId;
+    }
+
+    public void setStripeConnectAccountId(String stripeConnectAccountId) {
+        this.stripeConnectAccountId = stripeConnectAccountId;
+    }
+
+    public boolean isSellerReady() {
+        return sellerReady;
+    }
+
+    public void setSellerReady(boolean sellerReady) {
+        this.sellerReady = sellerReady;
+    }
+
+    public Instant getTimedOutUntil() { return timedOutUntil; }
+    public void setTimedOutUntil(Instant timedOutUntil) { this.timedOutUntil = timedOutUntil; }
+    public String getTimeoutReason() { return timeoutReason; }
+    public void setTimeoutReason(String timeoutReason) { this.timeoutReason = timeoutReason; }
+    public String getBanReason() { return banReason; }
+    public void setBanReason(String banReason) { this.banReason = banReason; }
+    public Instant getBannedAt() { return bannedAt; }
+    public void setBannedAt(Instant bannedAt) { this.bannedAt = bannedAt; }
+    public String getRoleBeforeBan() { return roleBeforeBan; }
+    public void setRoleBeforeBan(String roleBeforeBan) { this.roleBeforeBan = roleBeforeBan; }
+
+    public String getAppleId() { return appleId; }
+    public void setAppleId(String appleId) { this.appleId = appleId; }
+    public String getAppleRefreshToken() { return appleRefreshToken; }
+    public void setAppleRefreshToken(String appleRefreshToken) { this.appleRefreshToken = appleRefreshToken; }
+    public String getAppleClientId() { return appleClientId; }
+    public void setAppleClientId(String appleClientId) { this.appleClientId = appleClientId; }
+    public boolean isNoPassword() { return noPassword; }
+    public void setNoPassword(boolean noPassword) { this.noPassword = noPassword; }
+    public boolean isEmailConfirmed() { return emailConfirmed; }
+    public void setEmailConfirmed(boolean emailConfirmed) { this.emailConfirmed = emailConfirmed; }
+    public String getGoogleId() { return googleId; }
+    public void setGoogleId(String googleId) { this.googleId = googleId; }
 }

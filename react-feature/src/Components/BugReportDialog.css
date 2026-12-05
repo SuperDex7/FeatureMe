@@ -1,0 +1,20 @@
+/* "Report a bug" form: the screenshot preview */
+.fm-bug__add {
+  align-self: flex-start;
+}
+
+.fm-bug__shot {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--fm-space-3);
+}
+
+.fm-bug__shot img {
+  display: block;
+  max-width: 200px;
+  max-height: 140px;
+  border: 1px solid var(--fm-border);
+  border-radius: var(--fm-radius-md);
+  object-fit: contain;
+  background: var(--fm-surface-2);
+}
